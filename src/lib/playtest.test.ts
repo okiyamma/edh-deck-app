@@ -48,6 +48,26 @@ function start(free = true): GameState {
   return newGame(defs, qty, free, rng)
 }
 
+describe('初手の並び', () => {
+  it('土地、両面土地、その他をマナ総量順', () => {
+    const mk = (name: string, typeLine: string, cmc: number) => {
+      const v = view(name)
+      v.card.typeLine = typeLine
+      v.card.cmc = cmc
+      return v
+    }
+    const views = [
+      mk('Big', 'Creature', 5),
+      mk('Mdfc', 'Sorcery // Land', 3),
+      mk('Small', 'Artifact', 1),
+      mk('Land', 'Basic Land', 0),
+    ]
+    const { defs } = defsFromDeck(views)
+    const s = newGame(defs, [1, 1, 1, 1], true, rng)
+    expect(s.zones.hand.map((iid) => defs[s.cards[iid].def].card.name)).toEqual(['Land', 'Mdfc', 'Small', 'Big'])
+  })
+})
+
 describe('仮回し', () => {
   it('統率者は統率領域、サイドは入れず、7枚引く', () => {
     const s = start()
