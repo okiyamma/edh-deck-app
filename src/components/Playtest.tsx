@@ -29,6 +29,7 @@ import {
   imageOf,
   isSpell,
   laneOf,
+  setLane,
   keep,
   mill,
   move,
@@ -41,6 +42,7 @@ import {
   untapAll,
   ZONE_LABELS,
   zoneOf,
+  type BattlefieldLane,
   type GameState,
   type PlayCard,
   type Zone,
@@ -248,7 +250,15 @@ export function Playtest({ deckId }: { deckId: string }) {
     setDragging(null)
     if (!e.over) return
     const iid = String(e.active.id)
-    const to = String(e.over.id) as Zone
+    const id = String(e.over.id)
+    // 戦場は段（bf:creature など）ごとの置き場
+    if (id.startsWith('bf:')) {
+      const lane = id.slice(3) as BattlefieldLane
+      if (zoneOf(s!, iid) === 'battlefield' && laneOf(s!, iid) === lane) return
+      apply((g) => move(g, iid, 'battlefield', 'top', lane))
+      return
+    }
+    const to = id as Zone
     if (zoneOf(s!, iid) === to) return
     apply((g) => move(g, iid, to, 'top'))
   }
@@ -381,9 +391,9 @@ export function Playtest({ deckId }: { deckId: string }) {
           </DropArea>
         </div>
 
-        <DropArea zone="battlefield" className="battlefield">
+        <section className="battlefield">
           {lanes.map((l) => (
-            <div key={l.lane} className={`bf-lane ${l.lane}`}>
+            <DropArea key={l.lane} zone={`bf:${l.lane}`} className={`bf-lane ${l.lane}`}>
               <span className="zone-label" title={l.lane === 'other' ? 'PW・エンチャント・アーティファクト等' : undefined}>
                 {l.label}
                 {l.ids.length > 0 && <span className="bf-count">{l.ids.length}</span>}
@@ -393,9 +403,9 @@ export function Playtest({ deckId }: { deckId: string }) {
                   <PlayCardView key={iid} iid={iid} {...cardProps} />
                 ))}
               </div>
-            </div>
+            </DropArea>
           ))}
-        </DropArea>
+        </section>
 
         <DropArea
           zone="hand"
@@ -521,7 +531,8 @@ function DropArea({
   style,
   children,
 }: {
-  zone: Zone
+  /** ゾーン、または戦場の段（bf:creature など） */
+  zone: Zone | `bf:${BattlefieldLane}`
   className: string
   style?: React.CSSProperties
   children: React.ReactNode
@@ -682,6 +693,18 @@ function CardMenu({
                 裏返す
               </button>
             )}
+          </div>
+        )}
+        {zone === 'battlefield' && (
+          <div className="sheet-row">
+            段を移す
+            {(['creature', 'land', 'other'] as const)
+              .filter((l) => l !== laneOf(s, iid))
+              .map((l) => (
+                <button key={l} type="button" onClick={() => (apply((g) => setLane(g, iid, l)), onClose())}>
+                  {LANE_LABELS[l]}へ
+                </button>
+              ))}
           </div>
         )}
 

@@ -28,6 +28,8 @@ export interface PlayCard {
   flipped: boolean
   /** +1/+1 などのカウンター（種類は区別しない） */
   counters: number
+  /** 戦場で置く段を手で決めたとき（無ければタイプで決める） */
+  lane?: BattlefieldLane
 }
 
 export type Phase = 'mulligan' | 'bottom' | 'play'
@@ -187,16 +189,25 @@ export function keep(s: GameState): GameState {
  * カードを別のゾーンへ動かす。戦場を離れたらタップ・カウンター・裏返しを戻す。
  * 統率領域から戦場に出したら、唱えた回数（統率者税）を1増やす。
  */
-export function move(s: GameState, iid: string, to: Zone, pos: 'top' | 'bottom' = 'top'): GameState {
+export function move(
+  s: GameState,
+  iid: string,
+  to: Zone,
+  pos: 'top' | 'bottom' = 'top',
+  lane?: BattlefieldLane,
+): GameState {
   const from = zoneOf(s, iid)
   if (!from) return s
+  // 戦場の中で段だけ移す
+  if (from === 'battlefield' && to === 'battlefield') return setLane(s, iid, lane)
   const zones = { ...s.zones, [from]: s.zones[from].filter((x) => x !== iid) }
   // ライブラリーは先頭が上。他のゾーンは末尾に足す（墓地・追放は末尾が一番上）
   zones[to] = to === 'library' && pos === 'top' ? [iid, ...zones[to]] : [...zones[to], iid]
   let cards = s.cards
   if (from === 'battlefield' && to !== 'battlefield') {
-    cards = { ...cards, [iid]: { ...cards[iid], tapped: false, counters: 0, flipped: false } }
+    cards = { ...cards, [iid]: { ...cards[iid], tapped: false, counters: 0, flipped: false, lane: undefined } }
   }
+  if (to === 'battlefield') cards = { ...cards, [iid]: { ...cards[iid], lane } }
   let casts = s.casts
   if (from === 'command' && to === 'battlefield') casts = { ...casts, [iid]: (casts[iid] ?? 0) + 1 }
   let next: GameState = { ...s, zones, cards, casts }
@@ -210,6 +221,11 @@ export function move(s: GameState, iid: string, to: Zone, pos: 'top' | 'bottom' 
 function updateCard(s: GameState, iid: string, patch: Partial<PlayCard>): GameState {
   if (!s.cards[iid]) return s
   return { ...s, cards: { ...s.cards, [iid]: { ...s.cards[iid], ...patch } } }
+}
+
+/** 戦場で置く段を変える（undefined ならタイプで決める） */
+export function setLane(s: GameState, iid: string, lane: BattlefieldLane | undefined): GameState {
+  return updateCard(s, iid, { lane })
 }
 
 export function toggleTap(s: GameState, iid: string): GameState {
@@ -260,6 +276,7 @@ export type BattlefieldLane = 'creature' | 'land' | 'other'
 /** 戦場での置き場所。裏返している両面カードは裏面のタイプで決める */
 export function laneOf(s: GameState, iid: string): BattlefieldLane {
   const c = s.cards[iid]
+  if (c.lane) return c.lane
   const faces = s.defs[c.def].card.typeLine.split('//')
   const type = (c.flipped && faces[1]) || faces[0]
   if (type.includes('Creature')) return 'creature'
