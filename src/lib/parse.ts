@@ -37,8 +37,9 @@ function headerOf(line: string): Board | 'ignore' | undefined {
   return HEADER_MAP[s]
 }
 
-function cleanName(s: string): { name: string; set?: string; collectorNumber?: string } {
+function cleanName(s: string): { name: string; set?: string; collectorNumber?: string; tags: string[] } {
   let name = s
+  const tags = [...name.matchAll(/\s#!?(\S+)/g)].map((m) => m[1])
   // Moxfield のタグ・Foil表記を除去
   name = name.replace(/\s+#!?\S+/g, '').replace(/\s+\*[A-Z]+\*/g, '')
   let set: string | undefined
@@ -52,7 +53,7 @@ function cleanName(s: string): { name: string; set?: string; collectorNumber?: s
   name = name.replace(/\s+/g, ' ').trim()
   // "A/B" 形式の両面カード表記は "A // B" に揃える
   name = name.replace(/\s*\/\/?\s*/g, (sep) => (sep.includes('//') ? ' // ' : sep))
-  return { name, set, collectorNumber }
+  return { name, set, collectorNumber, tags: [...new Set(tags)] }
 }
 
 /**
@@ -104,12 +105,21 @@ export function parseDeckText(text: string): ParseResult {
       return
     }
     const qty = m[1] ? parseInt(m[1], 10) : 1
-    const { name, set, collectorNumber } = cleanName(m[2])
+    const { name, set, collectorNumber, tags } = cleanName(m[2])
     if (!name || qty <= 0 || /^\d+$/.test(name)) {
       errors.push({ raw: rawLine, lineNo })
       return
     }
-    entries.push({ qty, name, set, collectorNumber, board: current, raw: rawLine, lineNo })
+    entries.push({
+      qty,
+      name,
+      set,
+      collectorNumber,
+      board: current,
+      raw: rawLine,
+      lineNo,
+      ...(tags.length ? { tags } : {}),
+    })
     sawCardInBlock = true
   })
 

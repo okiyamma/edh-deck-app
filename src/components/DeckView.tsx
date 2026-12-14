@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { db } from '../lib/db'
 import {
   buildGroups,
+  commanderIdentity,
   GROUP_LABELS,
   SORT_LABELS,
   type GroupBy,
@@ -13,9 +14,13 @@ import { resolveOne } from '../lib/importDeck'
 import { goHome } from '../lib/nav'
 import type { DeckCardView } from '../lib/types'
 import { setFree, snapshotLayout } from '../lib/freeLayout'
+import { AddCard } from './AddCard'
 import { CardModal } from './CardModal'
+import { DragPiles } from './DragPiles'
+import { ExportDialog } from './ExportDialog'
 import { FreePiles } from './FreePiles'
-import { CardGrid, ImagePile, ListTable, TextPile } from './views'
+import { StatsPanel } from './StatsPanel'
+import { CardGrid, ListTable } from './views'
 
 export type ViewMode = 'pile' | 'textpile' | 'card' | 'list'
 const VIEW_LABELS: Record<ViewMode, string> = {
@@ -30,9 +35,12 @@ interface Settings {
   groupBy: Exclude<GroupBy, 'custom'>
   sortBy: SortBy
   lang: NameLang
+  /** 集計パネルを開いているか */
+  stats: boolean
 }
 const SETTINGS_KEY = 'edh-deck-app:view'
-const DEFAULT_SETTINGS: Settings = { view: 'pile', groupBy: 'type', sortBy: 'cmc', lang: 'ja' }
+const DEFAULT_SETTINGS: Settings = { view: 'pile', groupBy: 'type', sortBy: 'cmc', lang: 'alias', stats: false }
+const NAME_LABELS: Record<NameLang, string> = { alias: '通称', ja: '日本語', en: '英語' }
 
 function loadSettings(): Settings {
   try {
@@ -46,15 +54,19 @@ export function DeckView({ deckId }: { deckId: string }) {
   const deck = useLiveQuery(() => db.decks.get(deckId), [deckId])
   const views = useLiveQuery(async () => {
     const rows = await db.deckCards.where('deckId').equals(deckId).toArray()
-    const cards = await db.cardCache.bulkGet(rows.map((r) => r.oracleId))
+    const ids = rows.map((r) => r.oracleId)
+    const [cards, aliases] = await Promise.all([db.cardCache.bulkGet(ids), db.aliases.bulkGet(ids)])
     return rows
-      .map((r, i) => (cards[i] ? ({ ...r, card: cards[i]! } as DeckCardView) : null))
+      .map((r, i) =>
+        cards[i] ? ({ ...r, card: { ...cards[i]!, alias: aliases[i]?.alias } } as DeckCardView) : null,
+      )
       .filter((v): v is DeckCardView => !!v)
   }, [deckId])
 
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [hover, setHover] = useState<DeckCardView | null>(null)
   const [selected, setSelected] = useState<DeckCardView | null>(null)
+  const [dialog, setDialog] = useState<'add' | 'export' | null>(null)
 
   useEffect(() => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
@@ -69,6 +81,11 @@ export function DeckView({ deckId }: { deckId: string }) {
           : buildGroups(views, settings.groupBy, settings.sortBy, settings.lang)
         : [],
     [views, settings, free, deck?.piles],
+  )
+  const identity = useMemo(() => (views ? commanderIdentity(views) : undefined), [views])
+  const allTags = useMemo(
+    () => [...new Set((views ?? []).flatMap((v) => v.tags ?? []))].sort((a, b) => a.localeCompare(b, 'ja')),
+    [views],
   )
 
   if (deck === undefined || views === undefined) return <div className="page">読み込み中…</div>
@@ -92,7 +109,10 @@ export function DeckView({ deckId }: { deckId: string }) {
       if (window.matchMedia('(hover: hover)').matches) setHover(v)
     },
     onSelect: setSelected,
+    identity,
+    showSubTags: !free && settings.groupBy === 'tag',
   }
+  const pileView = settings.view === 'pile' || settings.view === 'textpile'
 
   async function toggleFree(on: boolean) {
     if (on && !deck?.piles?.length && views) {
@@ -166,10 +186,25 @@ export function DeckView({ deckId }: { deckId: string }) {
         <label>
           名前
           <select value={settings.lang} onChange={(e) => set('lang', e.target.value as NameLang)}>
-            <option value="ja">日本語</option>
-            <option value="en">英語</option>
+            {Object.entries(NAME_LABELS).map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
           </select>
         </label>
+      </div>
+
+      <div className="controls actions">
+        <button type="button" className="primary" onClick={() => setDialog('add')}>
+          ＋ カードを追加
+        </button>
+        <button type="button" className={settings.stats ? 'active' : ''} onClick={() => set('stats', !settings.stats)}>
+          集計{settings.stats ? 'を閉じる' : ''}
+        </button>
+        <button type="button" onClick={() => setDialog('export')}>
+          書き出し
+        </button>
       </div>
 
       <div className="controls free-controls">
@@ -177,13 +212,20 @@ export function DeckView({ deckId }: { deckId: string }) {
           <input type="checkbox" checked={free} onChange={(e) => toggleFree(e.target.checked)} />
           自由に動かす
         </label>
+        {!free && pileView && (
+          <span className="hint">
+            {settings.groupBy === 'tag'
+              ? 'カードを別の列へドラッグするとタグを付け替えます（スマホは長押し）'
+              : '統率者・サイド・検討中の列とはドラッグで出し入れできます'}
+          </span>
+        )}
         {free && (
           <>
             <button type="button" onClick={relayout}>
               上の設定で並べ直す
             </button>
             <span className="hint">
-              {settings.view === 'pile' || settings.view === 'textpile'
+              {pileView
                 ? 'カードをドラッグして動かせます（スマホは長押し）'
                 : 'ドラッグはパイル・文字パイル表示で使えます'}
             </span>
@@ -193,10 +235,15 @@ export function DeckView({ deckId }: { deckId: string }) {
 
       {!!deck.unresolved?.length && <Unresolved deckId={deckId} items={deck.unresolved} />}
 
+      {settings.stats && <StatsPanel views={views} lang={settings.lang} onSelect={setSelected} />}
+
       <main className="deck-body">
-        {settings.view === 'pile' && (free ? <FreePiles {...viewProps} deckId={deckId} mode="pile" /> : <ImagePile {...viewProps} />)}
-        {settings.view === 'textpile' &&
-          (free ? <FreePiles {...viewProps} deckId={deckId} mode="textpile" /> : <TextPile {...viewProps} />)}
+        {pileView &&
+          (free ? (
+            <FreePiles {...viewProps} deckId={deckId} mode={settings.view as 'pile' | 'textpile'} />
+          ) : (
+            <DragPiles {...viewProps} mode={settings.view as 'pile' | 'textpile'} groupBy={settings.groupBy} />
+          ))}
         {settings.view === 'card' && <CardGrid {...viewProps} />}
         {settings.view === 'list' && <ListTable {...viewProps} />}
       </main>
@@ -213,9 +260,15 @@ export function DeckView({ deckId }: { deckId: string }) {
         <CardModal
           view={views.find((v) => v.id === selected.id) ?? selected}
           lang={settings.lang}
+          allTags={allTags}
+          identity={identity}
           onClose={() => setSelected(null)}
         />
       )}
+      {dialog === 'add' && (
+        <AddCard deckId={deckId} views={views} identity={identity} lang={settings.lang} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'export' && <ExportDialog deckName={deck.name} views={views} onClose={() => setDialog(null)} />}
     </div>
   )
 }

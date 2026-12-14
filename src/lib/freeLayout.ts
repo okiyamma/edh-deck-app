@@ -1,6 +1,6 @@
 import { db, newId } from './db'
-import { buildGroups, isFixedGroup, type GroupBy, type NameLang, type SortBy } from './grouping'
-import type { DeckCardView, Pile } from './types'
+import { BOARD_GROUPS, buildGroups, isFixedGroup, type GroupBy, type NameLang, type SortBy } from './grouping'
+import type { DeckCard, DeckCardView, Pile } from './types'
 
 /**
  * 指定したグループ分けと並び順で今のデッキを並べ、その結果を自由配置の初期状態として保存する。
@@ -30,11 +30,14 @@ export async function snapshotLayout(
 /** ドラッグ後の配置（パイルID → カードIDの並び）を保存する */
 export async function saveLayout(deckId: string, layout: Record<string, number[]>, views: DeckCardView[]) {
   const byId = new Map(views.map((v) => [v.id, v]))
-  const changes: { key: number; changes: { pile: string; order: number } }[] = []
+  const changes: { key: number; changes: Partial<DeckCard> }[] = []
   for (const [pile, ids] of Object.entries(layout)) {
+    // 統率者・サイド・検討中の列に入れたら区分を変え、パイルに入れたらメインに戻す
+    const board = BOARD_GROUPS[pile] ?? 'main'
     ids.forEach((id, order) => {
       const v = byId.get(id)
-      if (v && (v.pile !== pile || v.order !== order)) changes.push({ key: id, changes: { pile, order } })
+      if (v && (v.pile !== pile || v.order !== order || v.board !== board))
+        changes.push({ key: id, changes: { pile, order, board } })
     })
   }
   if (!changes.length) return

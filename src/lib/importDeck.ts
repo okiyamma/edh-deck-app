@@ -26,13 +26,19 @@ export interface ImportResult {
 
 async function findCached(name: string): Promise<CachedCard | undefined> {
   const key = normName(name)
+  // 独自の呼び名（通称）で書かれた行も受け付ける
+  const alias = await db.aliases.where('norm').equals(key).first()
+  if (alias) {
+    const c = await db.cardCache.get(alias.oracleId)
+    if (c) return c
+  }
   const hit = await db.cardCache.where('names').equals(key).first()
   if (hit && Date.now() - hit.fetchedAt < CACHE_TTL_MS) return hit
   return undefined
 }
 
 /** 取得したカードをキャッシュに保存（日本語名の取得結果は引き継ぐ） */
-async function saveCards(cards: SfCard[]): Promise<Map<string, CachedCard>> {
+export async function saveCards(cards: SfCard[]): Promise<Map<string, CachedCard>> {
   const out = new Map<string, CachedCard>()
   for (const c of cards) {
     const fresh = toCached(c)
@@ -192,6 +198,7 @@ export async function importDeckText(
     const existing = merged.get(key)
     if (existing) {
       existing.qty += e.qty
+      if (e.tags) existing.tags = [...new Set([...(existing.tags ?? []), ...e.tags])]
       continue
     }
     const img = r.sf ? imagesOf(r.sf) : undefined
@@ -201,6 +208,7 @@ export async function importDeckText(
       qty: e.qty,
       board: e.board,
       order: order++,
+      ...(e.tags ? { tags: e.tags } : {}),
       ...(r.sf ? { scryfallId: r.sf.id, image: img?.image, imageLarge: img?.imageLarge } : {}),
     })
   }

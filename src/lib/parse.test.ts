@@ -38,6 +38,8 @@ describe('parseDeckText', () => {
       ['Delver of Secrets // Insectile Aberration', 'main', undefined, undefined],
       ['Duress', 'side', undefined, undefined],
     ])
+    expect(r.entries[1].tags).toEqual(['Ramp', 'Staple'])
+    expect(r.entries[0].tags).toBeUndefined()
   })
 
   it('数量なしの行は1枚、日本語名も受け付ける', () => {

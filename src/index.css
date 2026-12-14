@@ -629,3 +629,340 @@ textarea {
 .tpile-item {
   touch-action: manipulation;
 }
+
+/* ---------- 第2段階: 追加・タグ・集計・書き出し ---------- */
+.controls.actions {
+  gap: 8px;
+}
+button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+button.danger {
+  color: var(--warn);
+  border-color: var(--warn);
+  background: transparent;
+}
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  min-height: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+.warn-text {
+  color: var(--warn);
+}
+.ok-text {
+  color: var(--ok);
+}
+.warn-box {
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: var(--warn);
+  font-size: 0.9rem;
+}
+.warn-box ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+
+/* 固有色の警告 */
+.id-warn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.3em;
+  height: 1.3em;
+  margin-right: 3px;
+  border-radius: 50%;
+  background: var(--warn);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.pile-face .id-warn,
+.grid-card .id-warn {
+  position: absolute;
+  z-index: 1;
+  left: 4px;
+  top: calc(var(--band) * 0.2);
+}
+.grid-card .id-warn {
+  top: 6px;
+}
+.sub-tags {
+  margin-left: 4px;
+  font-size: 10px;
+  color: #444;
+}
+.pile-subtag {
+  position: absolute;
+  z-index: 1;
+  right: 4px;
+  bottom: 4px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 8px;
+}
+.c-tags {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* グループ間のドラッグ: 落とせる列を示す */
+.dragging-any .column.can-drop .drop-zone {
+  outline: 2px dashed var(--line);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.dragging-any .column.can-drop.drop-over .drop-zone {
+  outline-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.dragging-any .column:not(.can-drop) {
+  opacity: 0.55;
+}
+.new-tag-zone {
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  border: 2px dashed var(--line);
+  border-radius: 6px;
+}
+.column.new-tag.drop-over .new-tag-zone {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* カード詳細のタグ・通称 */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+}
+.field > span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding-left: 8px;
+  font-size: 0.85rem;
+}
+.tag-chip.primary-tag {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.tag-chip button {
+  min-height: 28px;
+  padding: 0 6px;
+}
+.tag-chip .tag-main {
+  padding-left: 0;
+}
+
+/* カード追加 */
+.modal.add-card,
+.modal.export {
+  flex-direction: column;
+  gap: 8px;
+  align-self: flex-start;
+  max-height: calc(100vh - 24px);
+}
+.modal.add-card h2,
+.modal.export h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.search-input {
+  width: 100%;
+  font-size: 16px;
+}
+.search-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.search-results li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.search-results img,
+.thumb-empty {
+  width: 48px;
+  aspect-ratio: 488 / 680;
+  border-radius: 3px;
+  flex: 0 0 auto;
+  background: var(--line);
+}
+.sr-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sr-info .sub {
+  margin: 0;
+}
+.sr-type {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.sr-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.in-deck {
+  font-size: 0.75rem;
+  color: var(--ok);
+}
+
+/* 集計 */
+.stats {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.stat-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+}
+.stat-tile b {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+.stat-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.stat-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 32px;
+  align-items: flex-start;
+}
+.curve {
+  margin: 0;
+}
+.curve figcaption,
+.stat-list h3 {
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: normal;
+  margin: 0 0 4px;
+}
+.curve-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 140px;
+}
+.curve-col {
+  width: 30px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+.curve-bar {
+  width: 22px;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+  min-height: 0;
+}
+.curve-n {
+  font-size: 0.75rem;
+}
+.curve-x {
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  width: 100%;
+  text-align: center;
+}
+.stat-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 160px;
+}
+.stat-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+.stat-list li b {
+  font-weight: 600;
+}
+.pip-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin-bottom: 6px;
+}
+.pip-seg {
+  border-radius: 2px;
+}
+.ms-bg-w {
+  background: #f0e6bc;
+  border: 1px solid #b9ab78;
+}
+.ms-bg-u {
+  background: #6fa8dc;
+}
+.ms-bg-b {
+  background: #6b6460;
+}
+.ms-bg-r {
+  background: #e07b5f;
+}
+.ms-bg-g {
+  background: #6aab6a;
+}
+.ms-bg-c {
+  background: #b9b4ae;
+}
+button {
+  white-space: nowrap;
+}
+.modal.add-card,
+.modal.export {
+  align-items: stretch;
+}
+.modal-info {
+  flex: 1;
+  min-width: 0;
+}
