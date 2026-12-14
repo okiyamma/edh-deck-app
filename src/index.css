@@ -256,23 +256,32 @@ textarea {
 .pile-card {
   position: relative;
   width: var(--card-w);
+  /* 帯の高さだけ場所を取る。最後の1枚だけ全体の高さ */
+  height: var(--band);
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.pile-card:last-child {
+  height: var(--card-h);
+}
+.pile-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--card-w);
   height: var(--card-h);
   border-radius: calc(var(--card-w) * 0.045);
   overflow: hidden;
-  cursor: pointer;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   background: #222;
 }
-/* 最後の1枚以外は名前の帯だけ見えるよう重ねる */
-.pile-card:not(:last-child) {
-  margin-bottom: calc(var(--band) - var(--card-h));
-}
-.pile-card:hover,
-.pile-card:focus-visible {
+.pile-card:hover .pile-face,
+.pile-card:focus-visible .pile-face {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.pile-card img,
+.pile-face img,
 .grid-card img {
   width: 100%;
   height: 100%;
@@ -323,6 +332,10 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.tpile-item {
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 .tpile-card {
   display: flex;
@@ -547,4 +560,72 @@ textarea {
 }
 .site-footer a {
   color: inherit;
+}
+
+/* ---------- 自由配置 ---------- */
+.free-controls {
+  align-items: center;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.free-controls .hint {
+  margin: 0;
+}
+.drop-zone {
+  min-height: var(--band);
+  padding-bottom: calc(var(--band) * 2);
+  border-radius: 6px;
+}
+.columns.text .drop-zone {
+  min-height: 28px;
+  padding-bottom: 24px;
+}
+.column.drop-over .drop-zone {
+  background: rgba(58, 91, 160, 0.12);
+}
+.pile-card.placeholder,
+.tpile-item.placeholder {
+  opacity: 0.35;
+}
+.pile-card.dragging,
+.tpile-item.dragging {
+  cursor: grabbing;
+  height: auto;
+}
+.pile-card.dragging .pile-face {
+  position: static;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.pile-name {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  font-weight: 700;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 0 2px;
+  border-radius: 4px;
+}
+.pile-name:hover,
+.pile-name:focus {
+  border-color: var(--line);
+  background: var(--panel);
+}
+.pile-del {
+  min-height: 0;
+  padding: 0 4px;
+  margin-left: 2px;
+}
+.add-pile button {
+  width: 100%;
+  border-style: dashed;
+}
+.pile-card,
+.tpile-item {
+  touch-action: manipulation;
 }

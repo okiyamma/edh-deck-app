@@ -53,6 +53,10 @@ export interface Deck {
   createdAt: number
   updatedAt: number
   sourceText: string
+  /** 自由配置がオンか */
+  free?: boolean
+  /** 自由配置のパイル（並び順どおり） */
+  piles?: Pile[]
   /** 読み込めなかった行 */
   unresolved?: { raw: string; lineNo: number; reason: string }[]
 }
@@ -67,10 +71,17 @@ export interface DeckCard {
   image?: string
   imageLarge?: string
   scryfallId?: string
-  /** 読み込み順（手動並びの初期値） */
+  /** 並び順（自由配置ではパイル内の順番） */
   order: number
+  /** 自由配置で入っているパイルのID */
+  pile?: string
 }
 
 export interface DeckCardView extends DeckCard {
   card: CachedCard
+}
+
+export interface Pile {
+  id: string
+  name: string
 }

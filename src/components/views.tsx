@@ -22,7 +22,7 @@ function GroupHeader({ g }: { g: Group }) {
   )
 }
 
-function cardHandlers(v: DeckCardView, p: ViewProps) {
+export function cardHandlers(v: DeckCardView, p: ViewProps) {
   return {
     onMouseEnter: () => p.onHover(v),
     onMouseLeave: () => p.onHover(null),
@@ -31,6 +31,39 @@ function cardHandlers(v: DeckCardView, p: ViewProps) {
     tabIndex: 0,
     onKeyDown: (e: React.KeyboardEvent) => e.key === 'Enter' && p.onSelect(v),
   }
+}
+
+/** パイルの1枚分。帯の高さだけ場所を取り、画像は下にはみ出して次のカードに隠れる */
+export function PileCardFace({ v, lang }: { v: DeckCardView; lang: NameLang }) {
+  return (
+    <div className="pile-face">
+      {imageOf(v) ? (
+        <img src={imageOf(v)} alt={displayName(v.card, lang)} loading="lazy" draggable={false} />
+      ) : (
+        <div className="noimg" style={{ background: bandColor(v.card) }}>
+          {displayName(v.card, lang)}
+        </div>
+      )}
+      {lang === 'ja' && v.card.jaName && <span className="pile-ja">{displayName(v.card, 'ja', true)}</span>}
+      {v.qty > 1 && <span className="qty">×{v.qty}</span>}
+    </div>
+  )
+}
+
+export function TextPileFace({ v, lang }: { v: DeckCardView; lang: NameLang }) {
+  return (
+    <div className="tpile-card" style={{ background: bandColor(v.card) }}>
+      <span className="tpile-name">
+        {v.qty > 1 && <b>{v.qty} </b>}
+        {displayName(v.card, lang, true)}
+      </span>
+      <ManaCost cost={v.card.manaCost.split(' // ')[0]} />
+    </div>
+  )
+}
+
+export function GroupHeaderStatic({ g }: { g: Group }) {
+  return <GroupHeader g={g} />
 }
 
 /** 画像を重ね、名前の帯だけを見せる列表示 */
@@ -43,17 +76,7 @@ export function ImagePile(p: ViewProps) {
           <div className="pile">
             {g.cards.map((v) => (
               <div key={v.id} className="pile-card" {...cardHandlers(v, p)}>
-                {imageOf(v) ? (
-                  <img src={imageOf(v)} alt={displayName(v.card, p.lang)} loading="lazy" />
-                ) : (
-                  <div className="noimg" style={{ background: bandColor(v.card) }}>
-                    {displayName(v.card, p.lang)}
-                  </div>
-                )}
-                {p.lang === 'ja' && v.card.jaName && (
-                  <span className="pile-ja">{displayName(v.card, 'ja', true)}</span>
-                )}
-                {v.qty > 1 && <span className="qty">×{v.qty}</span>}
+                <PileCardFace v={v} lang={p.lang} />
               </div>
             ))}
           </div>
@@ -72,17 +95,8 @@ export function TextPile(p: ViewProps) {
           <GroupHeader g={g} />
           <div className="tpile">
             {g.cards.map((v) => (
-              <div
-                key={v.id}
-                className="tpile-card"
-                style={{ background: bandColor(v.card) }}
-                {...cardHandlers(v, p)}
-              >
-                <span className="tpile-name">
-                  {v.qty > 1 && <b>{v.qty} </b>}
-                  {displayName(v.card, p.lang, true)}
-                </span>
-                <ManaCost cost={v.card.manaCost.split(' // ')[0]} />
+              <div key={v.id} className="tpile-item" {...cardHandlers(v, p)}>
+                <TextPileFace v={v} lang={p.lang} />
               </div>
             ))}
           </div>

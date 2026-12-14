@@ -1,15 +1,17 @@
-import type { CachedCard, DeckCardView } from './types'
+import type { CachedCard, DeckCardView, Pile } from './types'
 
-export type GroupBy = 'none' | 'type' | 'cmc' | 'color'
+export type GroupBy = 'custom' | 'none' | 'type' | 'cmc' | 'color'
 export type SortBy = 'cmc' | 'name'
 export type NameLang = 'ja' | 'en'
 
-export const GROUP_LABELS: Record<GroupBy, string> = {
+/** 画面で選べるグループ分けの軸（追加するときはここと groupOf に足す） */
+export const GROUP_LABELS: Record<Exclude<GroupBy, 'custom'>, string> = {
   none: 'なし',
   type: 'カードタイプ',
   cmc: 'マナ総量',
   color: '色',
 }
+/** 画面で選べる並び順（追加するときはここと compare に足す） */
 export const SORT_LABELS: Record<SortBy, string> = {
   cmc: 'マナ総量',
   name: '名前',
@@ -20,7 +22,13 @@ export interface Group {
   label: string
   cards: DeckCardView[]
   count: number
+  /** 自由配置でドラッグできるパイルか */
+  movable?: boolean
 }
+
+export const UNSORTED_PILE = '__unsorted'
+/** 区分で決まり、自由配置でも動かさないグループ */
+const FIXED_GROUPS = new Set(['__commander', '__side', '__maybe'])
 
 const TYPE_ORDER: [string, string][] = [
   ['Creature', 'クリーチャー'],
@@ -59,6 +67,7 @@ function groupOf(v: DeckCardView, by: GroupBy): { key: string; label: string; ra
   const c = v.card
   switch (by) {
     case 'none':
+    case 'custom':
       return { key: 'all', label: 'メインデッキ', rank: 0 }
     case 'type': {
       const t = primaryType(c)
@@ -98,6 +107,7 @@ export function buildGroups(
   by: GroupBy,
   sort: SortBy,
   lang: NameLang,
+  piles: Pile[] = [],
 ): Group[] {
   const groups = new Map<string, Group & { rank: number }>()
   const add = (key: string, label: string, rank: number, v: DeckCardView) => {
@@ -113,13 +123,28 @@ export function buildGroups(
     if (v.board === 'commander') add('__commander', '統率者', -10, v)
     else if (v.board === 'side') add('__side', 'サイドボード', 1000, v)
     else if (v.board === 'maybe') add('__maybe', '検討中', 1001, v)
-    else {
+    else if (by === 'custom') {
+      const i = piles.findIndex((p) => p.id === v.pile)
+      if (i >= 0) add(piles[i].id, piles[i].name, i, v)
+      else add(UNSORTED_PILE, '未分類', 999, v)
+    } else {
       const g = groupOf(v, by)
       add(g.key, g.label, g.rank, v)
     }
   }
+  if (by === 'custom') {
+    // 空のパイルも表示する
+    piles.forEach((p, i) => {
+      if (!groups.has(p.id)) groups.set(p.id, { key: p.id, label: p.name, rank: i, cards: [], count: 0 })
+    })
+  }
   const list = [...groups.values()].sort((a, b) => a.rank - b.rank)
-  for (const g of list) g.cards.sort((a, b) => compare(a, b, sort, lang))
+  for (const g of list) {
+    if (by === 'custom' && !FIXED_GROUPS.has(g.key)) {
+      g.movable = true
+      g.cards.sort((a, b) => a.order - b.order)
+    } else g.cards.sort((a, b) => compare(a, b, sort, lang))
+  }
   return list
 }
 
@@ -143,4 +168,8 @@ export function bandColor(c: CachedCard): string {
     default:
       return '#dadde0'
   }
+}
+
+export function isFixedGroup(key: string): boolean {
+  return FIXED_GROUPS.has(key)
 }

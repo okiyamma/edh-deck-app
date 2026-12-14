@@ -12,7 +12,9 @@ import {
 import { resolveOne } from '../lib/importDeck'
 import { goHome } from '../lib/nav'
 import type { DeckCardView } from '../lib/types'
+import { setFree, snapshotLayout } from '../lib/freeLayout'
 import { CardModal } from './CardModal'
+import { FreePiles } from './FreePiles'
 import { CardGrid, ImagePile, ListTable, TextPile } from './views'
 
 export type ViewMode = 'pile' | 'textpile' | 'card' | 'list'
@@ -25,7 +27,7 @@ const VIEW_LABELS: Record<ViewMode, string> = {
 
 interface Settings {
   view: ViewMode
-  groupBy: GroupBy
+  groupBy: Exclude<GroupBy, 'custom'>
   sortBy: SortBy
   lang: NameLang
 }
@@ -58,9 +60,15 @@ export function DeckView({ deckId }: { deckId: string }) {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
   }, [settings])
 
+  const free = !!deck?.free
   const groups = useMemo(
-    () => (views ? buildGroups(views, settings.groupBy, settings.sortBy, settings.lang) : []),
-    [views, settings],
+    () =>
+      views
+        ? free
+          ? buildGroups(views, 'custom', settings.sortBy, settings.lang, deck?.piles ?? [])
+          : buildGroups(views, settings.groupBy, settings.sortBy, settings.lang)
+        : [],
+    [views, settings, free, deck?.piles],
   )
 
   if (deck === undefined || views === undefined) return <div className="page">読み込み中…</div>
@@ -84,6 +92,20 @@ export function DeckView({ deckId }: { deckId: string }) {
       if (window.matchMedia('(hover: hover)').matches) setHover(v)
     },
     onSelect: setSelected,
+  }
+
+  async function toggleFree(on: boolean) {
+    if (on && !deck?.piles?.length && views) {
+      await snapshotLayout(deckId, views, settings.groupBy, settings.sortBy, settings.lang)
+    } else {
+      await setFree(deckId, on)
+    }
+  }
+
+  async function relayout() {
+    if (!views) return
+    if (!window.confirm('今の配置を破棄して、選んでいるグループ分けと並び順で並べ直しますか？')) return
+    await snapshotLayout(deckId, views, settings.groupBy, settings.sortBy, settings.lang)
   }
 
   async function rename(name: string) {
@@ -120,7 +142,10 @@ export function DeckView({ deckId }: { deckId: string }) {
         </label>
         <label>
           グループ
-          <select value={settings.groupBy} onChange={(e) => set('groupBy', e.target.value as GroupBy)}>
+          <select
+            value={settings.groupBy}
+            onChange={(e) => set('groupBy', e.target.value as Exclude<GroupBy, 'custom'>)}
+          >
             {Object.entries(GROUP_LABELS).map(([k, l]) => (
               <option key={k} value={k}>
                 {l}
@@ -147,11 +172,31 @@ export function DeckView({ deckId }: { deckId: string }) {
         </label>
       </div>
 
+      <div className="controls free-controls">
+        <label className="switch">
+          <input type="checkbox" checked={free} onChange={(e) => toggleFree(e.target.checked)} />
+          自由に動かす
+        </label>
+        {free && (
+          <>
+            <button type="button" onClick={relayout}>
+              上の設定で並べ直す
+            </button>
+            <span className="hint">
+              {settings.view === 'pile' || settings.view === 'textpile'
+                ? 'カードをドラッグして動かせます（スマホは長押し）'
+                : 'ドラッグはパイル・文字パイル表示で使えます'}
+            </span>
+          </>
+        )}
+      </div>
+
       {!!deck.unresolved?.length && <Unresolved deckId={deckId} items={deck.unresolved} />}
 
       <main className="deck-body">
-        {settings.view === 'pile' && <ImagePile {...viewProps} />}
-        {settings.view === 'textpile' && <TextPile {...viewProps} />}
+        {settings.view === 'pile' && (free ? <FreePiles {...viewProps} deckId={deckId} mode="pile" /> : <ImagePile {...viewProps} />)}
+        {settings.view === 'textpile' &&
+          (free ? <FreePiles {...viewProps} deckId={deckId} mode="textpile" /> : <TextPile {...viewProps} />)}
         {settings.view === 'card' && <CardGrid {...viewProps} />}
         {settings.view === 'list' && <ListTable {...viewProps} />}
       </main>
