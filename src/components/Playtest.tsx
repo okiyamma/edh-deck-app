@@ -204,10 +204,14 @@ export function Playtest({ deckId }: { deckId: string }) {
     // 初手でライブラリーの下に置くカードを選んでいる間は、タップでそのまま下へ
     const zone = zoneOf(s, iid)
     if (s.phase === 'bottom' && zone === 'hand') apply((g) => move(g, iid, 'library', 'bottom'))
-    // 初手を決める前は動かさず、拡大して見るだけ
-    else if (s.phase === 'mulligan') setZoom(iid)
-    // 手札・統率領域はタップで戦場へ、戦場はタップ／アンタップ。それ以外の移動は長押しのメニューから
-    else if (zone === 'hand' || zone === 'command') apply((g) => move(g, iid, 'battlefield'))
+    // 手札・統率領域はタップで戦場へ（初手を決める前なら、そのままキープしたことにする）、
+    // 戦場はタップ／アンタップ。それ以外の移動は長押しのメニューから
+    else if (zone === 'hand' || zone === 'command')
+      apply((g) => {
+        const kept = g.phase === 'mulligan' ? keep({ ...g, freeMulligan: prefs.freeMulligan }) : g
+        // キープでライブラリーの下に置く枚数が残るときは、まずそれを選んでもらう
+        return kept.phase === 'play' ? move(kept, iid, 'battlefield') : kept
+      })
     else if (zone === 'battlefield') apply((g) => toggleTap(g, iid))
     else setMenu(iid)
   }
