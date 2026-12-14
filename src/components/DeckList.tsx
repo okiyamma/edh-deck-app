@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState } from 'react'
 import { db } from '../lib/db'
 import { importDeckText } from '../lib/importDeck'
-import { openDeck } from '../lib/nav'
+import { openDeck, openPlaytest } from '../lib/nav'
 
 function defaultName(): string {
   const d = new Date()
@@ -96,6 +96,9 @@ export function DeckList() {
               <button type="button" className="deck-link" onClick={() => openDeck(d.id)}>
                 <span className="deck-name">{d.name}</span>
                 <span className="deck-date">{new Date(d.updatedAt).toLocaleDateString('ja-JP')}</span>
+              </button>
+              <button type="button" onClick={() => openPlaytest(d.id)}>
+                仮回し
               </button>
               <button type="button" className="ghost" onClick={() => onDelete(d.id, d.name)}>
                 削除
