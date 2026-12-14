@@ -224,6 +224,14 @@ export function imageOf(s: GameState, c: PlayCard, large = false): string | unde
   return large ? (d.imageLarge ?? d.image) : (d.image ?? d.imageLarge)
 }
 
-export function isLand(d: PlayDef): boolean {
-  return d.card.typeLine.split('//')[0].includes('Land')
+export type BattlefieldLane = 'creature' | 'land' | 'other'
+
+/** 戦場での置き場所。裏返している両面カードは裏面のタイプで決める */
+export function laneOf(s: GameState, iid: string): BattlefieldLane {
+  const c = s.cards[iid]
+  const faces = s.defs[c.def].card.typeLine.split('//')
+  const type = (c.flipped && faces[1]) || faces[0]
+  if (type.includes('Creature')) return 'creature'
+  if (type.includes('Land')) return 'land'
+  return 'other'
 }

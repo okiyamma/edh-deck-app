@@ -553,8 +553,9 @@ textarea {
 .site-footer {
   max-width: 1600px;
   margin: 0 auto;
-  padding: 16px;
-  font-size: 0.75rem;
+  padding: 6px 12px;
+  font-size: 0.7rem;
+  line-height: 1.4;
   color: var(--muted);
   border-top: 1px solid var(--line);
 }
@@ -965,4 +966,16 @@ button {
 .modal-info {
   flex: 1;
   min-width: 0;
+}
+
+.sync-steps {
+  margin: 0 0 8px;
+  padding-left: 1.4em;
+  font-size: 0.85rem;
+}
+.sync-steps li {
+  margin: 2px 0;
+}
+.sync-panel .row .text-input {
+  margin-bottom: 0;
 }
