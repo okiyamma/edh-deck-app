@@ -11,7 +11,8 @@ import {
   type SortBy,
 } from '../lib/grouping'
 import { resolveOne } from '../lib/importDeck'
-import { goHome } from '../lib/nav'
+import { loadDeckViews } from '../lib/deckViews'
+import { goHome, openPlaytest } from '../lib/nav'
 import type { DeckCardView } from '../lib/types'
 import { setFree, snapshotLayout } from '../lib/freeLayout'
 import { AddCard } from './AddCard'
@@ -52,16 +53,7 @@ function loadSettings(): Settings {
 
 export function DeckView({ deckId }: { deckId: string }) {
   const deck = useLiveQuery(() => db.decks.get(deckId), [deckId])
-  const views = useLiveQuery(async () => {
-    const rows = await db.deckCards.where('deckId').equals(deckId).toArray()
-    const ids = rows.map((r) => r.oracleId)
-    const [cards, aliases] = await Promise.all([db.cardCache.bulkGet(ids), db.aliases.bulkGet(ids)])
-    return rows
-      .map((r, i) =>
-        cards[i] ? ({ ...r, card: { ...cards[i]!, alias: aliases[i]?.alias } } as DeckCardView) : null,
-      )
-      .filter((v): v is DeckCardView => !!v)
-  }, [deckId])
+  const views = useLiveQuery(() => loadDeckViews(deckId), [deckId])
 
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [hover, setHover] = useState<DeckCardView | null>(null)
@@ -204,6 +196,9 @@ export function DeckView({ deckId }: { deckId: string }) {
         </button>
         <button type="button" onClick={() => setDialog('export')}>
           書き出し
+        </button>
+        <button type="button" className="playtest-btn" onClick={() => openPlaytest(deckId)}>
+          ▶ 仮回し
         </button>
       </div>
 

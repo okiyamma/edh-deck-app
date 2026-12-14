@@ -1,0 +1,789 @@
+import {
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  pointerWithin,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLongPress } from '../hooks/useLongPress'
+import { db } from '../lib/db'
+import { loadDeckViews } from '../lib/deckViews'
+import { bandColor, displayName, type NameLang } from '../lib/grouping'
+import { openDeck } from '../lib/nav'
+import {
+  addCounter,
+  adjustCasts,
+  bottomCount,
+  commanderTax,
+  defsFromDeck,
+  draw,
+  flip,
+  imageOf,
+  isLand,
+  keep,
+  mill,
+  move,
+  mulligan,
+  newGame,
+  nextTurn,
+  setLife,
+  shuffleLibrary,
+  toggleTap,
+  untapAll,
+  ZONE_LABELS,
+  zoneOf,
+  type GameState,
+  type PlayCard,
+  type Zone,
+} from '../lib/playtest'
+import '../playtest.css'
+
+const SAVE_PREFIX = 'edh-deck-app:play:'
+const PREFS_KEY = 'edh-deck-app:play-prefs'
+
+interface Prefs {
+  freeMulligan: boolean
+  /** 戦場のカードの幅（px） */
+  size: number
+}
+const DEFAULT_PREFS: Prefs = {
+  freeMulligan: true,
+  size: typeof window !== 'undefined' && window.innerWidth <= 640 ? 64 : 92,
+}
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function loadSaved(deckId: string): GameState | null {
+  try {
+    const raw = localStorage.getItem(SAVE_PREFIX + deckId)
+    return raw ? (JSON.parse(raw) as GameState) : null
+  } catch {
+    return null
+  }
+}
+
+/** 構築画面の「名前」の設定に合わせる */
+function nameLang(): NameLang {
+  return loadJson<{ lang: NameLang }>('edh-deck-app:view', { lang: 'alias' }).lang
+}
+
+interface History {
+  past: GameState[]
+  present: GameState | null
+}
+
+/** top: ライブラリーの上から見ている枚数。ids: 開いた時点のその枚数分のカード */
+type Viewer = { zone: Zone; top?: number; ids?: string[] }
+
+const MOVE_TARGETS: { zone: Zone; pos?: 'top' | 'bottom'; label: string }[] = [
+  { zone: 'battlefield', label: '戦場へ' },
+  { zone: 'hand', label: '手札へ' },
+  { zone: 'graveyard', label: '墓地へ' },
+  { zone: 'exile', label: '追放へ' },
+  { zone: 'library', pos: 'top', label: 'ライブラリーの上へ' },
+  { zone: 'library', pos: 'bottom', label: 'ライブラリーの下へ' },
+  { zone: 'command', label: '統率領域へ' },
+]
+
+export function Playtest({ deckId }: { deckId: string }) {
+  const deck = useLiveQuery(() => db.decks.get(deckId), [deckId])
+  const views = useLiveQuery(() => loadDeckViews(deckId), [deckId])
+  const [hist, setHist] = useState<History>(() => ({ past: [], present: loadSaved(deckId) }))
+  const [prefs, setPrefs] = useState<Prefs>(() => loadJson(PREFS_KEY, DEFAULT_PREFS))
+  const [lang] = useState(nameLang)
+  const [menu, setMenu] = useState<string | null>(null)
+  const [zoom, setZoom] = useState<string | null>(null)
+  const [hover, setHover] = useState<string | null>(null)
+  const [viewer, setViewer] = useState<Viewer | null>(null)
+  const [libMenu, setLibMenu] = useState(false)
+  const [more, setMore] = useState(false)
+  const s = hist.present
+
+  const apply = useCallback((f: (s: GameState) => GameState) => {
+    setHist((h) => {
+      if (!h.present) return h
+      const next = f(h.present)
+      if (next === h.present) return h
+      return { past: [...h.past.slice(-199), h.present], present: next }
+    })
+  }, [])
+
+  const undo = () => setHist((h) => (h.past.length ? { past: h.past.slice(0, -1), present: h.past.at(-1)! } : h))
+
+  const start = useCallback(() => {
+    if (!views) return
+    const { defs, qty } = defsFromDeck(views)
+    setHist({ past: [], present: newGame(defs, qty, prefs.freeMulligan) })
+    setMenu(null)
+    setViewer(null)
+  }, [views, prefs.freeMulligan])
+
+  // 保存済みのゲームが無ければ始める
+  useEffect(() => {
+    if (!hist.present && views?.length) start()
+  }, [hist.present, views, start])
+
+  useEffect(() => {
+    if (s) localStorage.setItem(SAVE_PREFIX + deckId, JSON.stringify(s))
+  }, [s, deckId])
+
+  useEffect(() => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
+  }, [prefs])
+
+  // PC のキーボード操作: Ctrl+Z で取り消し
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+        e.preventDefault()
+        undo()
+      } else if (e.key === 'Escape') {
+        setMenu(null)
+        setZoom(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }))
+  const [dragging, setDragging] = useState<string | null>(null)
+  const lastDragEnd = useRef(0)
+
+  if (deck === undefined || views === undefined) return <div className="page">読み込み中…</div>
+  if (deck === null) {
+    return (
+      <div className="page">
+        <p>デッキが見つかりません。</p>
+      </div>
+    )
+  }
+  if (!s) return <div className="page">カードがありません。</div>
+
+  const tapCard = (iid: string) => {
+    if (Date.now() - lastDragEnd.current < 250) return
+    // 初手でライブラリーの下に置くカードを選んでいる間は、タップでそのまま下へ
+    if (s.phase === 'bottom' && zoneOf(s, iid) === 'hand') apply((g) => move(g, iid, 'library', 'bottom'))
+    else setMenu(iid)
+  }
+  const cardProps = {
+    s,
+    lang,
+    onTap: tapCard,
+    onLong: (iid: string) => setZoom(iid),
+    onRightClick: (iid: string) => {
+      if (zoneOf(s, iid) === 'battlefield') apply((g) => toggleTap(g, iid))
+      else setMenu(iid)
+    },
+    onHover: (iid: string | null) => {
+      if (window.matchMedia('(hover: hover)').matches) setHover(iid)
+    },
+  }
+
+  function onDragStart(e: DragStartEvent) {
+    setDragging(String(e.active.id))
+    setHover(null)
+  }
+  function onDragEnd(e: DragEndEvent) {
+    lastDragEnd.current = Date.now()
+    setDragging(null)
+    if (!e.over) return
+    const iid = String(e.active.id)
+    const to = String(e.over.id) as Zone
+    if (zoneOf(s!, iid) === to) return
+    apply((g) => move(g, iid, to, 'top'))
+  }
+
+  const bf = s.zones.battlefield
+  const lands = bf.filter((iid) => isLand(s.defs[s.cards[iid].def]))
+  const others = bf.filter((iid) => !isLand(s.defs[s.cards[iid].def]))
+  const top = (z: Zone) => s.zones[z].at(-1)
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={pointerWithin}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setDragging(null)}
+    >
+      <div className="play" style={{ '--pc-w': `${prefs.size}px` } as React.CSSProperties}>
+        <header className="play-top">
+          <button type="button" className="ghost" onClick={() => openDeck(deckId)} aria-label="デッキへ戻る">
+            ←
+          </button>
+          <span className="play-turn">{s.turn === 0 ? '初手' : `T${s.turn}`}</span>
+          <div className="life" aria-label="ライフ">
+            <button type="button" onClick={() => apply((g) => setLife(g, g.life - 1))} aria-label="ライフを1減らす">
+              −
+            </button>
+            <button
+              type="button"
+              className="life-value"
+              onClick={() => {
+                const v = window.prompt('ライフ', String(s.life))
+                const n = v === null ? NaN : parseInt(v, 10)
+                if (!Number.isNaN(n)) apply((g) => setLife(g, n))
+              }}
+            >
+              ♥ {s.life}
+            </button>
+            <button type="button" onClick={() => apply((g) => setLife(g, g.life + 1))} aria-label="ライフを1増やす">
+              ＋
+            </button>
+          </div>
+          <span className="spacer" />
+          <button type="button" onClick={undo} disabled={!hist.past.length}>
+            ↶ 戻す
+          </button>
+          {s.phase === 'play' && (
+            <button type="button" className="primary" onClick={() => apply(nextTurn)}>
+              次のターン
+            </button>
+          )}
+          <button type="button" className={more ? 'active' : ''} onClick={() => setMore((m) => !m)} aria-label="その他">
+            ⋯
+          </button>
+        </header>
+
+        {more && (
+          <div className="play-more">
+            <button type="button" onClick={() => apply(untapAll)}>
+              全アンタップ
+            </button>
+            <button type="button" onClick={() => apply((g) => draw(g, 1))}>
+              1枚引く
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('最初からやり直しますか？（シャッフルして7枚引き直します）')) {
+                  start()
+                  setMore(false)
+                }
+              }}
+            >
+              新しいゲーム
+            </button>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={prefs.freeMulligan}
+                onChange={(e) => setPrefs((p) => ({ ...p, freeMulligan: e.target.checked }))}
+              />
+              最初のマリガンを無料にする
+            </label>
+            <label className="switch">
+              戦場のカード
+              <input
+                type="range"
+                min={44}
+                max={150}
+                value={prefs.size}
+                onChange={(e) => setPrefs((p) => ({ ...p, size: Number(e.target.value) }))}
+              />
+            </label>
+            <p className="hint">
+              タップで移動先を選べます。長押しで拡大。PC はドラッグで移動、右クリックでタップ、Ctrl+Z で取り消し。
+            </p>
+          </div>
+        )}
+
+        {s.phase !== 'play' && <MulliganBar s={s} apply={apply} freeMulligan={prefs.freeMulligan} />}
+
+        <div className="play-zones">
+          <DropArea zone="command" className="zone-box command">
+            <span className="zone-label">統率領域</span>
+            <div className="zone-cards">
+              {s.zones.command.map((iid) => (
+                <PlayCardView key={iid} iid={iid} {...cardProps} />
+              ))}
+            </div>
+          </DropArea>
+          <DropArea zone="library" className="zone-box">
+            <button type="button" className="pile-btn library" onClick={() => setLibMenu(true)}>
+              <span className="zone-label">ライブラリー</span>
+              <span className="card-back" />
+              <b>{s.zones.library.length}</b>
+            </button>
+          </DropArea>
+          <DropArea zone="graveyard" className="zone-box">
+            <PileButton label="墓地" s={s} iid={top('graveyard')} count={s.zones.graveyard.length} onClick={() => setViewer({ zone: 'graveyard' })} />
+          </DropArea>
+          <DropArea zone="exile" className="zone-box">
+            <PileButton label="追放" s={s} iid={top('exile')} count={s.zones.exile.length} onClick={() => setViewer({ zone: 'exile' })} />
+          </DropArea>
+        </div>
+
+        <DropArea zone="battlefield" className="battlefield">
+          {bf.length === 0 && <p className="hint empty">戦場（手札のカードをタップして「戦場へ」）</p>}
+          <div className="bf-row">
+            {others.map((iid) => (
+              <PlayCardView key={iid} iid={iid} {...cardProps} />
+            ))}
+          </div>
+          {lands.length > 0 && (
+            <div className="bf-row lands">
+              {lands.map((iid) => (
+                <PlayCardView key={iid} iid={iid} {...cardProps} />
+              ))}
+            </div>
+          )}
+        </DropArea>
+
+        <DropArea zone="hand" className={`hand ${s.phase === 'bottom' ? 'choosing' : ''}`}>
+          <span className="zone-label">手札 {s.zones.hand.length}</span>
+          <div className="hand-cards">
+            {s.zones.hand.map((iid) => (
+              <PlayCardView key={iid} iid={iid} {...cardProps} />
+            ))}
+          </div>
+        </DropArea>
+      </div>
+
+      <DragOverlay dropAnimation={null}>
+        {dragging && s.cards[dragging] && (
+          <div className="pt-card dragging">
+            <CardFace s={s} c={s.cards[dragging]} lang={lang} />
+          </div>
+        )}
+      </DragOverlay>
+
+      {hover && !menu && !zoom && s.cards[hover] && imageOf(s, s.cards[hover], true) && (
+        <div className="hover-preview" aria-hidden>
+          <img src={imageOf(s, s.cards[hover], true)} alt="" />
+        </div>
+      )}
+
+      {libMenu && (
+        <LibraryMenu
+          s={s}
+          onClose={() => setLibMenu(false)}
+          apply={apply}
+          onView={(top) => {
+            setLibMenu(false)
+            setViewer({ zone: 'library', top, ids: top ? s.zones.library.slice(0, top) : undefined })
+          }}
+        />
+      )}
+
+      {viewer && (
+        <ZoneViewer
+          viewer={viewer}
+          s={s}
+          cardProps={cardProps}
+          onShuffle={() => apply((g) => shuffleLibrary(g))}
+          onClose={() => setViewer(null)}
+        />
+      )}
+
+      {menu && s.cards[menu] && (
+        <CardMenu
+          s={s}
+          iid={menu}
+          lang={lang}
+          apply={apply}
+          onZoom={() => {
+            setZoom(menu)
+            setMenu(null)
+          }}
+          onClose={() => setMenu(null)}
+        />
+      )}
+
+      {zoom && s.cards[zoom] && <ZoomView s={s} c={s.cards[zoom]} lang={lang} onClose={() => setZoom(null)} />}
+    </DndContext>
+  )
+}
+
+function MulliganBar({
+  s,
+  apply,
+  freeMulligan,
+}: {
+  s: GameState
+  apply: (f: (s: GameState) => GameState) => void
+  freeMulligan: boolean
+}) {
+  if (s.phase === 'bottom') {
+    return (
+      <div className="mulligan-bar">
+        手札から、ライブラリーの下に置くカードをあと <b>{s.bottomNeeded}</b> 枚タップしてください。
+      </div>
+    )
+  }
+  // 設定の変更を、まだキープしていない今のゲームにも反映する
+  const g = { ...s, freeMulligan }
+  const next = bottomCount({ mulligans: s.mulligans + 1, freeMulligan })
+  return (
+    <div className="mulligan-bar">
+      <span>
+        {s.mulligans === 0 ? '初手7枚' : `マリガン${s.mulligans}回目`}
+        {bottomCount(g) > 0 && `（キープ後に${bottomCount(g)}枚を下へ）`}
+      </span>
+      <button type="button" className="primary" onClick={() => apply((x) => keep({ ...x, freeMulligan }))}>
+        キープ
+      </button>
+      <button type="button" onClick={() => apply((x) => mulligan(x))}>
+        マリガン{next > 0 ? `（${7 - next}枚に）` : '（無料）'}
+      </button>
+    </div>
+  )
+}
+
+function DropArea({ zone, className, children }: { zone: Zone; className: string; children: React.ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id: zone })
+  return (
+    <section ref={setNodeRef} className={`${className} ${isOver ? 'drop-over' : ''}`}>
+      {children}
+    </section>
+  )
+}
+
+function PileButton({
+  label,
+  s,
+  iid,
+  count,
+  onClick,
+}: {
+  label: string
+  s: GameState
+  iid?: string
+  count: number
+  onClick: () => void
+}) {
+  const img = iid ? imageOf(s, s.cards[iid]) : undefined
+  return (
+    <button type="button" className="pile-btn" onClick={onClick} disabled={!count}>
+      <span className="zone-label">{label}</span>
+      {img ? <img src={img} alt="" /> : <span className="card-slot" />}
+      <b>{count}</b>
+    </button>
+  )
+}
+
+interface CardProps {
+  s: GameState
+  lang: NameLang
+  onTap: (iid: string) => void
+  onLong: (iid: string) => void
+  onRightClick: (iid: string) => void
+  onHover: (iid: string | null) => void
+}
+
+function CardFace({ s, c, lang }: { s: GameState; c: PlayCard; lang: NameLang }) {
+  const d = s.defs[c.def]
+  const img = imageOf(s, c)
+  const name = displayName(d.card, lang, true)
+  const overlay = lang !== 'en' && name !== d.card.frontName ? name : undefined
+  return (
+    <>
+      {img ? (
+        <img src={img} alt={name} draggable={false} loading="lazy" />
+      ) : (
+        <div className="noimg" style={{ background: bandColor(d.card) }}>
+          {name}
+        </div>
+      )}
+      {img && overlay && <span className="pt-name">{overlay}</span>}
+      {c.counters > 0 && <span className="pt-counter">+{c.counters}</span>}
+    </>
+  )
+}
+
+function PlayCardView({ iid, ...p }: CardProps & { iid: string }) {
+  const c = p.s.cards[iid]
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: iid })
+  const press = useLongPress({
+    onTap: () => p.onTap(iid),
+    onLong: () => p.onLong(iid),
+    onRightClick: () => p.onRightClick(iid),
+  })
+  const d = p.s.defs[c.def]
+  const tax = d.commander ? commanderTax(p.s, iid) : 0
+  return (
+    <div className={`pt-slot ${c.tapped ? 'tapped' : ''}`}>
+      <div
+        ref={setNodeRef}
+        className={`pt-card ${isDragging ? 'placeholder' : ''}`}
+        aria-label={displayName(d.card, p.lang)}
+        onMouseEnter={() => p.onHover(iid)}
+        onMouseLeave={() => p.onHover(null)}
+        {...attributes}
+        {...listeners}
+        {...press}
+        onKeyDown={(e) => e.key === 'Enter' && p.onTap(iid)}
+      >
+        <CardFace s={p.s} c={c} lang={p.lang} />
+        {tax > 0 && <span className="pt-tax">税+{tax}</span>}
+      </div>
+    </div>
+  )
+}
+
+function CardMenu({
+  s,
+  iid,
+  lang,
+  apply,
+  onZoom,
+  onClose,
+}: {
+  s: GameState
+  iid: string
+  lang: NameLang
+  apply: (f: (s: GameState) => GameState) => void
+  onZoom: () => void
+  onClose: () => void
+}) {
+  const c = s.cards[iid]
+  const d = s.defs[c.def]
+  const zone = zoneOf(s, iid)!
+  const img = imageOf(s, c)
+  const go = (to: Zone, pos?: 'top' | 'bottom') => {
+    apply((g) => move(g, iid, to, pos))
+    onClose()
+  }
+  return (
+    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal>
+        <div className="sheet-head">
+          {img && <img src={img} alt="" onClick={onZoom} />}
+          <div>
+            <b>{displayName(d.card, lang)}</b>
+            <div className="hint">
+              {ZONE_LABELS[zone]}
+              {d.card.manaCost && ` ・ ${d.card.manaCost.replace(/[{}]/g, '')}`}
+            </div>
+            <button type="button" className="ghost" onClick={onZoom}>
+              拡大
+            </button>
+          </div>
+          <button type="button" className="ghost close" onClick={onClose} aria-label="閉じる">
+            ×
+          </button>
+        </div>
+
+        {zone === 'battlefield' && (
+          <div className="sheet-row">
+            <button type="button" className="primary" onClick={() => (apply((g) => toggleTap(g, iid)), onClose())}>
+              {c.tapped ? 'アンタップ' : 'タップ'}
+            </button>
+            <span className="counter-ctl">
+              カウンター
+              <button type="button" onClick={() => apply((g) => addCounter(g, iid, -1))} aria-label="カウンターを減らす">
+                −
+              </button>
+              <b>{c.counters}</b>
+              <button type="button" onClick={() => apply((g) => addCounter(g, iid, 1))} aria-label="カウンターを増やす">
+                ＋
+              </button>
+            </span>
+            {d.card.backImage && (
+              <button type="button" onClick={() => apply((g) => flip(g, iid))}>
+                裏返す
+              </button>
+            )}
+          </div>
+        )}
+
+        {d.commander && (
+          <div className="sheet-row">
+            <span className="counter-ctl">
+              統率者税 +{commanderTax(s, iid)}
+              <button type="button" onClick={() => apply((g) => adjustCasts(g, iid, -1))} aria-label="統率者税を減らす">
+                −
+              </button>
+              <button type="button" onClick={() => apply((g) => adjustCasts(g, iid, 1))} aria-label="統率者税を増やす">
+                ＋
+              </button>
+            </span>
+          </div>
+        )}
+
+        <div className="sheet-moves">
+          {MOVE_TARGETS.filter(
+            (t) => (t.zone !== zone || t.zone === 'library') && (t.zone !== 'command' || d.commander),
+          ).map((t) => (
+            <button key={t.label} type="button" onClick={() => go(t.zone, t.pos)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function LibraryMenu({
+  s,
+  apply,
+  onView,
+  onClose,
+}: {
+  s: GameState
+  apply: (f: (s: GameState) => GameState) => void
+  onView: (top?: number) => void
+  onClose: () => void
+}) {
+  const [n, setN] = useState(3)
+  return (
+    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal>
+        <div className="sheet-head">
+          <b>ライブラリー（{s.zones.library.length}枚）</b>
+          <button type="button" className="ghost close" onClick={onClose} aria-label="閉じる">
+            ×
+          </button>
+        </div>
+        <div className="sheet-moves">
+          <button type="button" className="primary" onClick={() => (apply((g) => draw(g, 1)), onClose())}>
+            1枚引く
+          </button>
+          <button type="button" onClick={() => (apply((g) => shuffleLibrary(g)), onClose())}>
+            シャッフル
+          </button>
+          <button type="button" onClick={() => onView()}>
+            ライブラリーを探す
+          </button>
+          <button type="button" onClick={() => (apply((g) => mill(g, 1)), onClose())}>
+            上から1枚を墓地へ
+          </button>
+        </div>
+        <div className="sheet-row">
+          上から
+          <input
+            type="number"
+            className="num-input"
+            min={1}
+            max={s.zones.library.length}
+            value={n}
+            onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))}
+          />
+          枚を
+          <button type="button" onClick={() => onView(n)}>
+            見る
+          </button>
+          <button type="button" onClick={() => (apply((g) => draw(g, n)), onClose())}>
+            引く
+          </button>
+          <button type="button" onClick={() => (apply((g) => mill(g, n)), onClose())}>
+            墓地へ
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ZoneViewer({
+  viewer,
+  s,
+  cardProps,
+  onShuffle,
+  onClose,
+}: {
+  viewer: Viewer
+  s: GameState
+  cardProps: CardProps
+  onShuffle: () => void
+  onClose: () => void
+}) {
+  const list = s.zones[viewer.zone]
+  // ライブラリーは上から順、墓地・追放は新しい順
+  // 上からX枚を見ているときは、開いたときのカードのうち、まだ上のほうに残っているものだけ（下へ送ったら消える）
+  const ids = useMemo(() => {
+    if (viewer.zone !== 'library') return [...list].reverse()
+    if (!viewer.ids) return list
+    const n = viewer.ids.length
+    return list.slice(0, n).filter((iid) => viewer.ids!.includes(iid))
+  }, [list, viewer])
+  const title =
+    viewer.zone === 'library'
+      ? viewer.top
+        ? `ライブラリーの上から${viewer.top}枚（左が一番上。下へ送ると消えます）`
+        : 'ライブラリー（左が一番上）'
+      : `${ZONE_LABELS[viewer.zone]}（左が新しい）`
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal zone-viewer" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal>
+        <div className="sheet-head">
+          <b>
+            {title} {ids.length}枚
+          </b>
+          <button type="button" className="ghost close" onClick={onClose} aria-label="閉じる">
+            ×
+          </button>
+        </div>
+        <p className="hint">カードをタップすると移動先を選べます。</p>
+        <div className="viewer-cards">
+          {ids.map((iid) => (
+            <PlayCardView key={iid} iid={iid} {...cardProps} />
+          ))}
+          {!ids.length && <p className="hint">カードがありません。</p>}
+        </div>
+        {viewer.zone === 'library' && !viewer.top && (
+          <div className="row">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                onShuffle()
+                onClose()
+              }}
+            >
+              シャッフルして閉じる
+            </button>
+            <button type="button" onClick={onClose}>
+              そのまま閉じる
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ZoomView({ s, c, lang, onClose }: { s: GameState; c: PlayCard; lang: NameLang; onClose: () => void }) {
+  const d = s.defs[c.def]
+  const [back, setBack] = useState(false)
+  // 長押しで開いた直後に指を離したクリックでは閉じない
+  const [openedAt] = useState(() => Date.now())
+  const close = () => Date.now() - openedAt > 400 && onClose()
+  // 戦場で裏返しているカードは裏面から見せる
+  const showBack = back !== c.flipped && !!d.card.backImage
+  const img = showBack ? d.card.backImage : (d.imageLarge ?? d.image)
+  return (
+    <div className="modal-backdrop zoom-backdrop" onClick={close}>
+      <div className="zoom" onClick={(e) => e.stopPropagation()}>
+        {img ? <img src={img} alt={displayName(d.card, lang)} onClick={close} /> : <p>{displayName(d.card, lang)}</p>}
+        <div className="row">
+          <span>{displayName(d.card, lang)}</span>
+          {d.card.backImage && (
+            <button type="button" onClick={() => setBack((b) => !b)}>
+              {showBack ? '表面' : '裏面'}
+            </button>
+          )}
+          <button type="button" onClick={onClose}>
+            閉じる
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

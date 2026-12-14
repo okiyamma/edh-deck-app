@@ -5,3 +5,7 @@ export function openDeck(id: string) {
 export function goHome() {
   location.hash = ''
 }
+
+export function openPlaytest(id: string) {
+  location.hash = `#/deck/${id}/play`
+}
