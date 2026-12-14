@@ -218,6 +218,17 @@ export function move(
   return next
 }
 
+/** 複数のカードを、ランダムな順番でまとめて動かす（占術で残りを下へ、など） */
+export function moveRandom(
+  s: GameState,
+  ids: string[],
+  to: Zone,
+  pos: 'top' | 'bottom' = 'top',
+  rng: Rng = Math.random,
+): GameState {
+  return shuffle(ids, rng).reduce((g, iid) => move(g, iid, to, pos), s)
+}
+
 function updateCard(s: GameState, iid: string, patch: Partial<PlayCard>): GameState {
   if (!s.cards[iid]) return s
   return { ...s, cards: { ...s.cards, [iid]: { ...s.cards[iid], ...patch } } }

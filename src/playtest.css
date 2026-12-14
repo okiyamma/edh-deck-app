@@ -232,8 +232,7 @@
 }
 .pt-card {
   position: relative;
-  /* 指でのドラッグに使うので、カードの上ではスクロールしない */
-  touch-action: none;
+  touch-action: manipulation;
   width: var(--pc-w);
   height: var(--pc-h);
   border-radius: calc(var(--pc-w) * 0.05);
@@ -260,9 +259,6 @@
   color: #222;
   border: 1px solid #0003;
   border-radius: inherit;
-}
-.pt-card.no-drag {
-  touch-action: manipulation;
 }
 .pt-card.placeholder {
   opacity: 0.3;
@@ -453,4 +449,22 @@
   .sheet {
     border-radius: 10px;
   }
+}
+
+/* 一覧からドラッグしている間は、場が見えるように一覧を隠す */
+.viewer-backdrop.drag-through {
+  background: transparent;
+  pointer-events: none;
+}
+.viewer-backdrop.drag-through .zone-viewer {
+  visibility: hidden;
+}
+.rest-menu {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rest-menu > button {
+  align-self: flex-start;
 }

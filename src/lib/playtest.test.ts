@@ -6,6 +6,7 @@ import {
   keep,
   laneOf,
   move,
+  moveRandom,
   mulligan,
   newGame,
   nextTurn,
@@ -126,6 +127,15 @@ describe('仮回し', () => {
     expect(s.zones.battlefield.filter((x) => x === c)).toHaveLength(1)
     s = move(move(s, c, 'hand'), c, 'battlefield')
     expect(laneOf(s, c)).toBe('other')
+  })
+
+  it('上から見たカードの残りをまとめて下へ', () => {
+    let s = keep(start())
+    const top3 = s.zones.library.slice(0, 3)
+    s = moveRandom(s, top3, 'library', 'bottom', rng)
+    expect(s.zones.library).toHaveLength(92)
+    expect(new Set(s.zones.library.slice(-3))).toEqual(new Set(top3))
+    expect(s.zones.library.slice(0, 3).some((x) => top3.includes(x))).toBe(false)
   })
 
   it('次のターンで全アンタップして1枚引く', () => {
