@@ -4,7 +4,7 @@
   --pc-h: calc(var(--pc-w) * 680 / 488);
   /* 手札は7枚が横に並ぶ幅（PCでは最大120px） */
   --hand-gap: 6px;
-  --hand-w: min(120px, calc((min(100vw, 1600px) - 16px - 6 * var(--hand-gap)) / 7));
+  --hand-w: min(120px, calc((min(100vw, 1600px) - 16px - (var(--hand-n, 7) - 1) * var(--hand-gap)) / var(--hand-n, 7)));
   --hand-h: calc(var(--hand-w) * 680 / 488);
   --zone-w: 64px;
   display: flex;
@@ -191,6 +191,9 @@
   padding: 4px 8px 8px;
   border-top: 1px solid var(--line);
   background: var(--panel);
+  /* 7枚以上あるときも全部が横に収まるよう、枚数で幅を割る */
+  --hand-w: min(120px, calc((min(100vw, 1600px) - 16px - (var(--hand-n, 7) - 1) * var(--hand-gap)) / var(--hand-n, 7)));
+  --hand-h: calc(var(--hand-w) * 680 / 488);
   --pc-w: var(--hand-w);
 }
 .hand.choosing {
@@ -229,6 +232,8 @@
 }
 .pt-card {
   position: relative;
+  /* 指でのドラッグに使うので、カードの上ではスクロールしない */
+  touch-action: none;
   width: var(--pc-w);
   height: var(--pc-h);
   border-radius: calc(var(--pc-w) * 0.05);
@@ -236,7 +241,6 @@
   cursor: pointer;
   flex: none;
   -webkit-touch-callout: none;
-  touch-action: manipulation;
   transition: transform 0.12s;
 }
 .pt-slot.tapped .pt-card {
@@ -256,6 +260,9 @@
   color: #222;
   border: 1px solid #0003;
   border-radius: inherit;
+}
+.pt-card.no-drag {
+  touch-action: manipulation;
 }
 .pt-card.placeholder {
   opacity: 0.3;

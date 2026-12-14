@@ -2,6 +2,7 @@ import {
   DndContext,
   DragOverlay,
   MouseSensor,
+  TouchSensor,
   pointerWithin,
   useDraggable,
   useDroppable,
@@ -26,6 +27,7 @@ import {
   draw,
   flip,
   imageOf,
+  isSpell,
   laneOf,
   keep,
   mill,
@@ -50,11 +52,14 @@ const PREFS_KEY = 'edh-deck-app:play-prefs'
 
 interface Prefs {
   freeMulligan: boolean
+  /** カードに日本語名（通称）を重ねて表示するか */
+  ja: boolean
   /** 戦場のカードの幅（px） */
   size: number
 }
 const DEFAULT_PREFS: Prefs = {
   freeMulligan: true,
+  ja: false,
   size: typeof window !== 'undefined' && window.innerWidth <= 640 ? 64 : 92,
 }
 
@@ -88,16 +93,14 @@ interface History {
 
 const LANE_LABELS = { creature: 'クリーチャー', land: '土地', other: 'その他' }
 
-type SearchSort = 'cmc' | 'color'
 const COLOR_RANK = ['W', 'U', 'B', 'R', 'G', 'multi', 'colorless', 'land']
 
-/** ライブラリーを探すときの並び（土地は最後） */
-function searchCompare(s: GameState, sort: SearchSort, lang: NameLang) {
+/** ライブラリーを探すときの並び: マナ総量順（土地は0）、同じなら色順 */
+function searchCompare(s: GameState, lang: NameLang) {
   const info = (iid: string) => {
     const c = s.defs[s.cards[iid].def].card
     return {
-      land: primaryType(c) === 'Land' ? 1 : 0,
-      cmc: c.cmc,
+      cmc: primaryType(c) === 'Land' ? 0 : c.cmc,
       color: COLOR_RANK.indexOf(colorKey(c)),
       name: displayName(c, lang),
     }
@@ -105,9 +108,7 @@ function searchCompare(s: GameState, sort: SearchSort, lang: NameLang) {
   return (a: string, b: string) => {
     const x = info(a)
     const y = info(b)
-    const byCmc = x.land - y.land || x.cmc - y.cmc
-    const byColor = x.color - y.color
-    return (sort === 'cmc' ? byCmc || byColor : byColor || byCmc) || x.name.localeCompare(y.name, 'ja')
+    return x.cmc - y.cmc || x.color - y.color || x.name.localeCompare(y.name, 'ja')
   }
 }
 
@@ -129,7 +130,7 @@ export function Playtest({ deckId }: { deckId: string }) {
   const views = useLiveQuery(() => loadDeckViews(deckId), [deckId])
   const [hist, setHist] = useState<History>(() => ({ past: [], present: loadSaved(deckId) }))
   const [prefs, setPrefs] = useState<Prefs>(() => loadJson(PREFS_KEY, DEFAULT_PREFS))
-  const [lang] = useState(nameLang)
+  const [deckLang] = useState(nameLang)
   const [menu, setMenu] = useState<string | null>(null)
   const [zoom, setZoom] = useState<string | null>(null)
   const [hover, setHover] = useState<string | null>(null)
@@ -137,6 +138,7 @@ export function Playtest({ deckId }: { deckId: string }) {
   const [libMenu, setLibMenu] = useState(false)
   const [more, setMore] = useState(false)
   const s = hist.present
+  const lang: NameLang = prefs.ja ? deckLang : 'en'
 
   const apply = useCallback((f: (s: GameState) => GameState) => {
     setHist((h) => {
@@ -185,7 +187,11 @@ export function Playtest({ deckId }: { deckId: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }))
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // スマホは指を少し動かすとドラッグ（その場で押し続けると長押しのメニュー）
+    useSensor(TouchSensor, { activationConstraint: { distance: 8 } }),
+  )
   const [dragging, setDragging] = useState<string | null>(null)
   const lastDragEnd = useRef(0)
 
@@ -210,7 +216,10 @@ export function Playtest({ deckId }: { deckId: string }) {
       apply((g) => {
         const kept = g.phase === 'mulligan' ? keep({ ...g, freeMulligan: prefs.freeMulligan }) : g
         // キープでライブラリーの下に置く枚数が残るときは、まずそれを選んでもらう
-        return kept.phase === 'play' ? move(kept, iid, 'battlefield') : kept
+        if (kept.phase !== 'play') return kept
+        // インスタント・ソーサリーは唱えたものとして墓地へ（戦場に置きたいときはドラッグかメニュー）
+        const spell = zone === 'hand' && isSpell(kept.defs[kept.cards[iid].def])
+        return move(kept, iid, spell ? 'graveyard' : 'battlefield')
       })
     else if (zone === 'battlefield') apply((g) => toggleTap(g, iid))
     else setMenu(iid)
@@ -327,6 +336,10 @@ export function Playtest({ deckId }: { deckId: string }) {
               最初のマリガンを無料にする
             </label>
             <label className="switch">
+              <input type="checkbox" checked={prefs.ja} onChange={(e) => setPrefs((p) => ({ ...p, ja: e.target.checked }))} />
+              日本語表示
+            </label>
+            <label className="switch">
               戦場のカード
               <input
                 type="range"
@@ -337,7 +350,7 @@ export function Playtest({ deckId }: { deckId: string }) {
               />
             </label>
             <p className="hint">
-              タップ: 手札・統率領域は戦場へ、戦場はタップ／アンタップ、ライブラリーは1枚引く。長押し（PCは右クリックも）でメニュー（移動先・拡大など）。PC はドラッグでも移動でき、Ctrl+Z で取り消し。
+              タップ: 手札・統率領域は戦場へ（インスタント・ソーサリーは墓地へ）、戦場はタップ／アンタップ、ライブラリーは1枚引く。長押し（PCは右クリックも）でメニュー（移動先・拡大など）。ドラッグでも移動でき（スマホは指を滑らせる）、PC は Ctrl+Z で取り消し。
             </p>
           </div>
         )}
@@ -384,7 +397,11 @@ export function Playtest({ deckId }: { deckId: string }) {
           ))}
         </DropArea>
 
-        <DropArea zone="hand" className={`hand ${s.phase === 'bottom' ? 'choosing' : ''}`}>
+        <DropArea
+          zone="hand"
+          className={`hand ${s.phase === 'bottom' ? 'choosing' : ''}`}
+          style={{ '--hand-n': Math.max(7, s.zones.hand.length) } as React.CSSProperties}
+        >
           <span className="zone-label">手札 {s.zones.hand.length}</span>
           <div className="hand-cards">
             {s.zones.hand.map((iid) => (
@@ -441,6 +458,8 @@ export function Playtest({ deckId }: { deckId: string }) {
             setMenu(null)
           }}
           onClose={() => setMenu(null)}
+          // ライブラリーの一覧から動かしたら、一覧も閉じる
+          onMoved={(from) => from === 'library' && setViewer(null)}
         />
       )}
 
@@ -496,10 +515,20 @@ function MulliganBar({
   )
 }
 
-function DropArea({ zone, className, children }: { zone: Zone; className: string; children: React.ReactNode }) {
+function DropArea({
+  zone,
+  className,
+  style,
+  children,
+}: {
+  zone: Zone
+  className: string
+  style?: React.CSSProperties
+  children: React.ReactNode
+}) {
   const { setNodeRef, isOver } = useDroppable({ id: zone })
   return (
-    <section ref={setNodeRef} className={`${className} ${isOver ? 'drop-over' : ''}`}>
+    <section ref={setNodeRef} className={`${className} ${isOver ? 'drop-over' : ''}`} style={style}>
       {children}
     </section>
   )
@@ -557,9 +586,9 @@ function CardFace({ s, c, lang }: { s: GameState; c: PlayCard; lang: NameLang })
   )
 }
 
-function PlayCardView({ iid, ...p }: CardProps & { iid: string }) {
+function PlayCardView({ iid, noDrag, ...p }: CardProps & { iid: string; noDrag?: boolean }) {
   const c = p.s.cards[iid]
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: iid })
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: iid, disabled: noDrag })
   const press = useLongPress({
     onTap: () => p.onTap(iid),
     onLong: () => p.onLong(iid),
@@ -571,12 +600,11 @@ function PlayCardView({ iid, ...p }: CardProps & { iid: string }) {
     <div className={`pt-slot ${c.tapped ? 'tapped' : ''}`}>
       <div
         ref={setNodeRef}
-        className={`pt-card ${isDragging ? 'placeholder' : ''}`}
+        className={`pt-card ${isDragging ? 'placeholder' : ''} ${noDrag ? 'no-drag' : ''}`}
         aria-label={displayName(d.card, p.lang)}
         onMouseEnter={() => p.onHover(iid)}
         onMouseLeave={() => p.onHover(null)}
-        {...attributes}
-        {...listeners}
+        {...(noDrag ? { role: 'button', tabIndex: 0 } : { ...attributes, ...listeners })}
         {...press}
         onKeyDown={(e) => e.key === 'Enter' && p.onTap(iid)}
       >
@@ -594,9 +622,12 @@ function CardMenu({
   apply,
   onZoom,
   onClose,
+  onMoved,
 }: {
   s: GameState
   iid: string
+  /** 移動したとき（移動元のゾーン） */
+  onMoved?: (from: Zone) => void
   lang: NameLang
   apply: (f: (s: GameState) => GameState) => void
   onZoom: () => void
@@ -609,6 +640,7 @@ function CardMenu({
   const go = (to: Zone, pos?: 'top' | 'bottom') => {
     apply((g) => move(g, iid, to, pos))
     onClose()
+    onMoved?.(zone)
   }
   return (
     <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
@@ -756,16 +788,15 @@ function ZoneViewer({
   onClose: () => void
 }) {
   const list = s.zones[viewer.zone]
-  const [sort, setSort] = useState<SearchSort>('cmc')
   const searching = viewer.zone === 'library' && !viewer.ids
   // ライブラリーは上から順、墓地・追放は新しい順
   // 上からX枚を見ているときは、開いたときのカードのうち、まだ上のほうに残っているものだけ（下へ送ったら消える）
   const ids = useMemo(() => {
     if (viewer.zone !== 'library') return [...list].reverse()
-    if (!viewer.ids) return [...list].sort(searchCompare(s, sort, cardProps.lang))
+    if (!viewer.ids) return [...list].sort(searchCompare(s, cardProps.lang))
     const n = viewer.ids.length
     return list.slice(0, n).filter((iid) => viewer.ids!.includes(iid))
-  }, [list, viewer, sort, s, cardProps.lang])
+  }, [list, viewer, s, cardProps.lang])
   const title =
     viewer.zone === 'library'
       ? viewer.top
@@ -783,21 +814,11 @@ function ZoneViewer({
             ×
           </button>
         </div>
-        {searching && (
-          <div className="row">
-            並び順
-            <button type="button" className={sort === 'cmc' ? 'active' : ''} onClick={() => setSort('cmc')}>
-              マナ総量順
-            </button>
-            <button type="button" className={sort === 'color' ? 'active' : ''} onClick={() => setSort('color')}>
-              色順
-            </button>
-          </div>
-        )}
+        {searching && <p className="hint">マナ総量順（土地は0）、同じマナ総量の中は色順に並べています。</p>}
         <p className="hint">カードをタップすると移動先を選べます。</p>
         <div className="viewer-cards">
           {ids.map((iid) => (
-            <PlayCardView key={iid} iid={iid} {...cardProps} onTap={cardProps.onLong} />
+            <PlayCardView key={iid} iid={iid} {...cardProps} onTap={cardProps.onLong} noDrag />
           ))}
           {!ids.length && <p className="hint">カードがありません。</p>}
         </div>

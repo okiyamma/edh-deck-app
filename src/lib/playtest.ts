@@ -106,11 +106,42 @@ export function newGame(defs: PlayDef[], qty: number[], freeMulligan: boolean, r
     freeMulligan,
     casts: {},
   }
-  return draw(s, 7)
+  return sortOpeningHand(draw(s, 7))
 }
 
 export function zoneOf(s: GameState, iid: string): Zone | undefined {
   return ZONES.find((z) => s.zones[z].includes(iid))
+}
+
+function faces(d: PlayDef): string[] {
+  return d.card.typeLine.split('//').map((t) => t.trim())
+}
+
+/** 初手の並び: 土地、両面土地（裏面が土地）、その他をマナ総量順 */
+export function openingRank(d: PlayDef): [number, number] {
+  const f = faces(d)
+  if (f[0].includes('Land')) return [0, 0]
+  if (f.slice(1).some((t) => t.includes('Land'))) return [1, d.card.cmc]
+  return [2, d.card.cmc]
+}
+
+function sortOpeningHand(s: GameState): GameState {
+  const key = (iid: string) => {
+    const d = s.defs[s.cards[iid].def]
+    return { r: openingRank(d), name: d.card.name }
+  }
+  const hand = [...s.zones.hand].sort((a, b) => {
+    const x = key(a)
+    const y = key(b)
+    return x.r[0] - y.r[0] || x.r[1] - y.r[1] || x.name.localeCompare(y.name)
+  })
+  return { ...s, zones: { ...s.zones, hand } }
+}
+
+/** インスタント・ソーサリー（表面）。手札からタップすると墓地へ送る */
+export function isSpell(d: PlayDef): boolean {
+  const f = faces(d)[0]
+  return f.includes('Instant') || f.includes('Sorcery')
 }
 
 export function draw(s: GameState, n = 1): GameState {
@@ -138,7 +169,7 @@ export function shuffleLibrary(s: GameState, rng: Rng = Math.random): GameState 
 export function mulligan(s: GameState, rng: Rng = Math.random): GameState {
   if (s.phase !== 'mulligan') return s
   const library = shuffle([...s.zones.library, ...s.zones.hand], rng)
-  return draw({ ...s, mulligans: s.mulligans + 1, zones: { ...s.zones, library, hand: [] } }, 7)
+  return sortOpeningHand(draw({ ...s, mulligans: s.mulligans + 1, zones: { ...s.zones, library, hand: [] } }, 7))
 }
 
 /** マリガンで下に置く枚数（最初の1回を無料にする設定を反映） */
