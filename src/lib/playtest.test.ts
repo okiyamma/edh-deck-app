@@ -4,6 +4,7 @@ import {
   commanderTax,
   defsFromDeck,
   keep,
+  laneOf,
   move,
   mulligan,
   newGame,
@@ -113,6 +114,18 @@ describe('仮回し', () => {
     expect(s.cards[cmd].tapped).toBe(false)
     s = move(s, cmd, 'battlefield')
     expect(commanderTax(s, cmd)).toBe(4)
+  })
+
+  it('戦場の段は手で移せ、戦場を離れると元に戻る', () => {
+    let s = keep(start())
+    const c = s.zones.hand.find((iid) => laneOf(s, iid) === 'other')!
+    s = move(s, c, 'battlefield', 'top', 'creature')
+    expect(laneOf(s, c)).toBe('creature')
+    s = move(s, c, 'battlefield', 'top', 'land')
+    expect(laneOf(s, c)).toBe('land')
+    expect(s.zones.battlefield.filter((x) => x === c)).toHaveLength(1)
+    s = move(move(s, c, 'hand'), c, 'battlefield')
+    expect(laneOf(s, c)).toBe('other')
   })
 
   it('次のターンで全アンタップして1枚引く', () => {
