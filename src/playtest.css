@@ -468,3 +468,9 @@
 .rest-menu > button {
   align-self: flex-start;
 }
+.pile-btn.pile-dragging img {
+  opacity: 0.35;
+}
+.pile-btn:not(:disabled) {
+  touch-action: manipulation;
+}

@@ -246,14 +246,14 @@ export function Playtest({ deckId }: { deckId: string }) {
 
   function onDragStart(e: DragStartEvent) {
     draggingRef.current = true
-    setDragging(String(e.active.id))
+    setDragging(dragIid(e.active))
     setHover(null)
   }
   function onDragEnd(e: DragEndEvent) {
     lastDragEnd.current = Date.now()
     draggingRef.current = false
     setDragging(null)
-    const iid = String(e.active.id)
+    const iid = dragIid(e.active)
     // 指で押し続けて動かさずに離した = 長押し
     if (Math.hypot(e.delta.x, e.delta.y) < 10 && typeof TouchEvent !== 'undefined' && e.activatorEvent instanceof TouchEvent) {
       setMenu(iid)
@@ -280,6 +280,11 @@ export function Playtest({ deckId }: { deckId: string }) {
     ids: bf.filter((iid) => laneOf(s, iid) === lane),
   }))
   const top = (z: Zone) => s.zones[z].at(-1)
+  // ドラッグ直後のクリックでは一覧を開かない
+  const openPile = (zone: Zone) => {
+    if (draggingRef.current || Date.now() - lastDragEnd.current < 250) return
+    setViewer({ zone })
+  }
 
   return (
     <DndContext
@@ -397,10 +402,24 @@ export function Playtest({ deckId }: { deckId: string }) {
             />
           </DropArea>
           <DropArea zone="graveyard" className="zone-box">
-            <PileButton label="墓地" s={s} iid={top('graveyard')} count={s.zones.graveyard.length} onClick={() => setViewer({ zone: 'graveyard' })} />
+            <PileButton
+              label="墓地"
+              s={s}
+              iid={top('graveyard')}
+              count={s.zones.graveyard.length}
+              canDrag={!viewer}
+              onClick={() => openPile('graveyard')}
+            />
           </DropArea>
           <DropArea zone="exile" className="zone-box">
-            <PileButton label="追放" s={s} iid={top('exile')} count={s.zones.exile.length} onClick={() => setViewer({ zone: 'exile' })} />
+            <PileButton
+              label="追放"
+              s={s}
+              iid={top('exile')}
+              count={s.zones.exile.length}
+              canDrag={!viewer}
+              onClick={() => openPile('exile')}
+            />
           </DropArea>
         </div>
 
@@ -564,24 +583,45 @@ function DropArea({
   )
 }
 
+/** 墓地・追放の山は data.iid に一番上のカードを持つ */
+function dragIid(a: { id: string | number; data: { current?: { iid?: string } | null } }): string {
+  return a.data.current?.iid ?? String(a.id)
+}
+
 function PileButton({
   label,
   s,
   iid,
   count,
+  canDrag,
   onClick,
 }: {
   label: string
   s: GameState
   iid?: string
   count: number
+  /** 一番上のカードをドラッグで動かせる（一覧を開いている間は不可） */
+  canDrag: boolean
   onClick: () => void
 }) {
   const img = iid ? imageOf(s, s.cards[iid]) : undefined
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    // 一覧の中のカードと別の id にする（一覧を閉じたときに登録が消えないように）
+    id: `pile:${iid ?? label}`,
+    data: { iid },
+    disabled: !iid || !canDrag,
+  })
   return (
-    <button type="button" className="pile-btn" onClick={onClick} disabled={!count}>
+    <button
+      type="button"
+      ref={setNodeRef}
+      className={`pile-btn ${isDragging ? 'pile-dragging' : ''}`}
+      onClick={onClick}
+      disabled={!count}
+      {...(iid && canDrag ? { ...attributes, ...listeners } : {})}
+    >
       <span className="zone-label">{label}</span>
-      {img ? <img src={img} alt="" /> : <span className="card-slot" />}
+      {img ? <img src={img} alt="" draggable={false} /> : <span className="card-slot" />}
       <b>{count}</b>
     </button>
   )
