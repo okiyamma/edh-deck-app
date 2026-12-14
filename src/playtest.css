@@ -1,7 +1,10 @@
 /* 仮回し画面 */
 .play {
+  --pc-w: var(--pc-size, 92px);
   --pc-h: calc(var(--pc-w) * 680 / 488);
-  --hand-w: 120px;
+  /* 手札は7枚が横に並ぶ幅（PCでは最大120px） */
+  --hand-gap: 6px;
+  --hand-w: min(120px, calc((min(100vw, 1600px) - 16px - 6 * var(--hand-gap)) / 7));
   --hand-h: calc(var(--hand-w) * 680 / 488);
   --zone-w: 64px;
   display: flex;
@@ -144,7 +147,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
   overflow: hidden;
   padding: 8px;
   margin: 0 8px;
@@ -153,14 +156,31 @@
   background: color-mix(in srgb, var(--panel) 60%, var(--bg));
 }
 .bf-lane {
-  min-width: 0;
-  overflow: auto;
-  padding: 0 4px;
+  min-height: 0;
+  container-type: size;
+  display: flex;
+  gap: 4px;
+  padding: 3px 0;
 }
 .bf-lane + .bf-lane {
-  border-left: 1px dashed var(--line);
+  border-top: 1px dashed var(--line);
 }
+/* 段の名前は左端に縦書きで置き、カードの場所を広く取る */
+.bf-lane > .zone-label {
+  writing-mode: vertical-rl;
+  flex: none;
+  line-height: 1.2;
+}
+.bf-count {
+  text-combine-upright: all;
+  margin-top: 2px;
+}
+/* 戦場のカードは段の高さに収まる大きさまで縮める（設定の大きさが上限） */
 .bf-cards {
+  --pc-w: min(var(--pc-size, 92px), calc((100cqh - 6px) * 488 / 680));
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -179,7 +199,7 @@
 }
 .hand-cards {
   display: flex;
-  gap: 6px;
+  gap: var(--hand-gap);
   overflow-x: auto;
   min-height: var(--hand-h);
   -webkit-overflow-scrolling: touch;
@@ -381,7 +401,7 @@
 
 @media (max-width: 640px) {
   .play {
-    --hand-w: 72px;
+    --hand-gap: 4px;
     --zone-w: 36px;
   }
   .hide-sm {

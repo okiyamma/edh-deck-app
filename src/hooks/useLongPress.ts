@@ -20,8 +20,6 @@ export function useLongPress(opts: { onTap: () => void; onLong: () => void; onRi
       if (e.button !== 0) return
       fired.current = false
       start.current = { x: e.clientX, y: e.clientY }
-      // マウスはドラッグに使うので、長押しはタッチとペンだけ
-      if (e.pointerType === 'mouse') return
       timer.current = window.setTimeout(() => {
         fired.current = true
         opts.onLong()

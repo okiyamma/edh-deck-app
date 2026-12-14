@@ -202,18 +202,25 @@ export function Playtest({ deckId }: { deckId: string }) {
   const tapCard = (iid: string) => {
     if (Date.now() - lastDragEnd.current < 250) return
     // 初手でライブラリーの下に置くカードを選んでいる間は、タップでそのまま下へ
-    if (s.phase === 'bottom' && zoneOf(s, iid) === 'hand') apply((g) => move(g, iid, 'library', 'bottom'))
+    const zone = zoneOf(s, iid)
+    if (s.phase === 'bottom' && zone === 'hand') apply((g) => move(g, iid, 'library', 'bottom'))
+    // 初手を決める前は動かさず、拡大して見るだけ
+    else if (s.phase === 'mulligan') setZoom(iid)
+    // 手札・統率領域はタップで戦場へ、戦場はタップ／アンタップ。それ以外の移動は長押しのメニューから
+    else if (zone === 'hand' || zone === 'command') apply((g) => move(g, iid, 'battlefield'))
+    else if (zone === 'battlefield') apply((g) => toggleTap(g, iid))
     else setMenu(iid)
+  }
+  const openMenu = (iid: string) => {
+    if (Date.now() - lastDragEnd.current < 250) return
+    setMenu(iid)
   }
   const cardProps = {
     s,
     lang,
     onTap: tapCard,
-    onLong: (iid: string) => setZoom(iid),
-    onRightClick: (iid: string) => {
-      if (zoneOf(s, iid) === 'battlefield') apply((g) => toggleTap(g, iid))
-      else setMenu(iid)
-    },
+    onLong: openMenu,
+    onRightClick: openMenu,
     onHover: (iid: string | null) => {
       if (window.matchMedia('(hover: hover)').matches) setHover(iid)
     },
@@ -249,7 +256,7 @@ export function Playtest({ deckId }: { deckId: string }) {
       onDragEnd={onDragEnd}
       onDragCancel={() => setDragging(null)}
     >
-      <div className="play" style={{ '--pc-w': `${prefs.size}px` } as React.CSSProperties}>
+      <div className="play" style={{ '--pc-size': `${prefs.size}px` } as React.CSSProperties}>
         <header className="play-top">
           <button type="button" className="ghost" onClick={() => openDeck(deckId)} aria-label="デッキへ戻る">
             ←
@@ -326,7 +333,7 @@ export function Playtest({ deckId }: { deckId: string }) {
               />
             </label>
             <p className="hint">
-              タップで移動先を選べます。長押しで拡大。PC はドラッグで移動、右クリックでタップ、Ctrl+Z で取り消し。
+              タップ: 手札・統率領域は戦場へ、戦場はタップ／アンタップ、ライブラリーは1枚引く。長押し（PCは右クリックも）でメニュー（移動先・拡大など）。PC はドラッグでも移動でき、Ctrl+Z で取り消し。
             </p>
           </div>
         )}
@@ -343,11 +350,11 @@ export function Playtest({ deckId }: { deckId: string }) {
             </div>
           </DropArea>
           <DropArea zone="library" className="zone-box">
-            <button type="button" className="pile-btn library" onClick={() => setLibMenu(true)}>
-              <span className="zone-label">ライブラリー</span>
-              <span className="card-back" />
-              <b>{s.zones.library.length}</b>
-            </button>
+            <LibraryPile
+              count={s.zones.library.length}
+              onDraw={() => apply((g) => draw(g, 1))}
+              onMenu={() => setLibMenu(true)}
+            />
           </DropArea>
           <DropArea zone="graveyard" className="zone-box">
             <PileButton label="墓地" s={s} iid={top('graveyard')} count={s.zones.graveyard.length} onClick={() => setViewer({ zone: 'graveyard' })} />
@@ -360,9 +367,9 @@ export function Playtest({ deckId }: { deckId: string }) {
         <DropArea zone="battlefield" className="battlefield">
           {lanes.map((l) => (
             <div key={l.lane} className={`bf-lane ${l.lane}`}>
-              <span className="zone-label">
+              <span className="zone-label" title={l.lane === 'other' ? 'PW・エンチャント・アーティファクト等' : undefined}>
                 {l.label}
-                {l.lane === 'other' && <span className="hide-sm">（PW・エンチャント等）</span>} {l.ids.length || ''}
+                {l.ids.length > 0 && <span className="bf-count">{l.ids.length}</span>}
               </span>
               <div className="bf-cards">
                 {l.ids.map((iid) => (
@@ -435,6 +442,18 @@ export function Playtest({ deckId }: { deckId: string }) {
 
       {zoom && s.cards[zoom] && <ZoomView s={s} c={s.cards[zoom]} lang={lang} onClose={() => setZoom(null)} />}
     </DndContext>
+  )
+}
+
+/** ライブラリー: タップで1枚引く、長押し（右クリック）でメニュー */
+function LibraryPile({ count, onDraw, onMenu }: { count: number; onDraw: () => void; onMenu: () => void }) {
+  const press = useLongPress({ onTap: onDraw, onLong: onMenu, onRightClick: onMenu })
+  return (
+    <button type="button" className="pile-btn library" {...press} aria-label="ライブラリー（タップで1枚引く、長押しでメニュー）">
+      <span className="zone-label">ライブラリー</span>
+      <span className="card-back" />
+      <b>{count}</b>
+    </button>
   )
 }
 
@@ -774,7 +793,7 @@ function ZoneViewer({
         <p className="hint">カードをタップすると移動先を選べます。</p>
         <div className="viewer-cards">
           {ids.map((iid) => (
-            <PlayCardView key={iid} iid={iid} {...cardProps} />
+            <PlayCardView key={iid} iid={iid} {...cardProps} onTap={cardProps.onLong} />
           ))}
           {!ids.length && <p className="hint">カードがありません。</p>}
         </div>
