@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { db } from '../lib/db'
 import { importDeckText } from '../lib/importDeck'
 import { openDeck, openPlaytest } from '../lib/nav'
+import { SyncPanel } from './SyncPanel'
 
 function defaultName(): string {
   const d = new Date()
@@ -107,6 +108,7 @@ export function DeckList() {
           ))}
         </ul>
       </section>
+      <SyncPanel />
     </div>
   )
 }

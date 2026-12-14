@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { DeckList } from './components/DeckList'
 import { DeckView } from './components/DeckView'
 import { Playtest } from './components/Playtest'
+import { useAutoSync } from './hooks/useSync'
 
 interface Route {
   deckId?: string
@@ -15,6 +16,7 @@ function currentRoute(): Route {
 
 export default function App() {
   const [route, setRoute] = useState(currentRoute)
+  useAutoSync()
 
   useEffect(() => {
     const onHash = () => setRoute(currentRoute())
