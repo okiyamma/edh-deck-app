@@ -265,3 +265,24 @@ export async function resolveJapaneseNames(
   }
   return out
 }
+
+/**
+ * カード検索（最初の1ページのみ）。日本語を含む語は日本語版の印刷名で探す。
+ * identity を渡すと、その固有色に収まるカードだけに絞る。
+ */
+export async function searchCards(text: string, identity?: string[]): Promise<SfCard[]> {
+  const ja = isJapanese(text)
+  let q = ja ? `lang:ja ${text}` : text
+  if (identity) q += ` id<=${identity.length ? identity.join('') : 'c'}`
+  const res = await request<SfList<SfCard>>(
+    `/cards/search?unique=cards&order=edhrec${ja ? '&include_multilingual=true' : ''}&q=` +
+      encodeURIComponent(q),
+  )
+  return res.data ?? []
+}
+
+/** 英語名の完全一致で1枚取得する */
+export async function fetchExact(name: string): Promise<SfCard | undefined> {
+  const res = await request<SfCard | { object: 'error' }>('/cards/named?exact=' + encodeURIComponent(name))
+  return res.object === 'card' ? res : undefined
+}

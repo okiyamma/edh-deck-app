@@ -10,6 +10,8 @@ export interface ParsedLine {
   /** 元の行（エラー表示用） */
   raw: string
   lineNo: number
+  /** Moxfield 形式の #タグ */
+  tags?: string[]
 }
 
 export interface ParseResult {
@@ -45,6 +47,16 @@ export interface CachedCard {
   /** 検索用：小文字化した名前の一覧（英語名・各面の名前・日本語名） */
   names: string[]
   fetchedAt: number
+  /** 独自の呼び名（表示時に aliases から付け足す。キャッシュには保存しない） */
+  alias?: string
+}
+
+/** カードごとの独自の呼び名（全デッキ共通） */
+export interface Alias {
+  oracleId: string
+  alias: string
+  /** 検索用に正規化した呼び名 */
+  norm: string
 }
 
 export interface Deck {
@@ -75,6 +87,8 @@ export interface DeckCard {
   order: number
   /** 自由配置で入っているパイルのID */
   pile?: string
+  /** デッキ内のタグ。先頭が主タグ */
+  tags?: string[]
 }
 
 export interface DeckCardView extends DeckCard {

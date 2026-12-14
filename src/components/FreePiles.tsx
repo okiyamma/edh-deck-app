@@ -17,15 +17,15 @@ import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { addPile, removePile, renamePile, saveLayout } from '../lib/freeLayout'
-import type { Group, NameLang } from '../lib/grouping'
+import { emptyBoardGroups, type Group } from '../lib/grouping'
 import type { DeckCardView } from '../lib/types'
-import { cardHandlers, GroupHeaderStatic, PileCardFace, TextPileFace, type ViewProps } from './views'
+import { cardHandlers, PileCardFace, TextPileFace, type ViewProps } from './views'
 
 type Layout = Record<string, number[]>
 
 function layoutOf(groups: Group[]): Layout {
   const out: Layout = {}
-  for (const g of groups) if (g.movable) out[g.key] = g.cards.map((v) => v.id!)
+  for (const g of [...groups, ...emptyBoardGroups(groups)]) if (g.movable) out[g.key] = g.cards.map((v) => v.id!)
   return out
 }
 
@@ -119,21 +119,21 @@ export function FreePiles(p: ViewProps & { deckId: string; mode: 'pile' | 'textp
       }}
     >
       <div className={`columns free ${p.mode === 'textpile' ? 'text' : ''}`}>
-        {p.groups.map((g) =>
-          g.movable ? (
-            <FreeColumn
-              key={g.key}
-              g={g}
-              ids={layout[g.key] ?? []}
-              views={views}
-              deckId={p.deckId}
-              mode={p.mode}
-              p={viewProps}
-            />
-          ) : (
-            <StaticColumn key={g.key} g={g} mode={p.mode} p={viewProps} />
-          ),
-        )}
+        {[
+          ...p.groups,
+          // まだカードの無い統率者・サイド・検討中の列は、ドラッグ中か何か入ったときだけ出す
+          ...emptyBoardGroups(p.groups).filter((g) => activeId !== null || layout[g.key]?.length),
+        ].map((g) => (
+          <FreeColumn
+            key={g.key}
+            g={g}
+            ids={layout[g.key] ?? []}
+            views={views}
+            deckId={p.deckId}
+            mode={p.mode}
+            p={viewProps}
+          />
+        ))}
         <section className="column add-pile">
           <button type="button" onClick={() => addPile(p.deckId, '新しいパイル')}>
             ＋ パイルを追加
@@ -143,27 +143,11 @@ export function FreePiles(p: ViewProps & { deckId: string; mode: 'pile' | 'textp
       <DragOverlay dropAnimation={null}>
         {active && (
           <div className={p.mode === 'pile' ? 'pile-card dragging' : 'tpile-item dragging'}>
-            <Face v={active} lang={p.lang} />
+            <Face v={active} lang={p.lang} identity={p.identity} showSubTags={p.showSubTags} />
           </div>
         )}
       </DragOverlay>
     </DndContext>
-  )
-}
-
-function StaticColumn({ g, mode, p }: { g: Group; mode: 'pile' | 'textpile'; p: ViewProps }) {
-  const Face = mode === 'pile' ? PileCardFace : TextPileFace
-  return (
-    <section className="column">
-      <GroupHeaderStatic g={g} />
-      <div className={mode === 'pile' ? 'pile' : 'tpile'}>
-        {g.cards.map((v) => (
-          <div key={v.id} className={mode === 'pile' ? 'pile-card' : 'tpile-item'} {...cardHandlers(v, p)}>
-            <Face v={v} lang={p.lang} />
-          </div>
-        ))}
-      </div>
-    </section>
   )
 }
 
@@ -216,7 +200,7 @@ function FreeColumn({
         <div ref={setNodeRef} className={`${mode === 'pile' ? 'pile' : 'tpile'} drop-zone`}>
           {ids.map((id) => {
             const v = views.get(id)
-            return v ? <SortableCard key={id} v={v} lang={p.lang} mode={mode} p={p} /> : null
+            return v ? <SortableCard key={id} v={v} mode={mode} p={p} /> : null
           })}
         </div>
       </SortableContext>
@@ -224,17 +208,7 @@ function FreeColumn({
   )
 }
 
-function SortableCard({
-  v,
-  lang,
-  mode,
-  p,
-}: {
-  v: DeckCardView
-  lang: NameLang
-  mode: 'pile' | 'textpile'
-  p: ViewProps
-}) {
+function SortableCard({ v, mode, p }: { v: DeckCardView; mode: 'pile' | 'textpile'; p: ViewProps }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: v.id! })
   const Face = mode === 'pile' ? PileCardFace : TextPileFace
   return (
@@ -246,7 +220,7 @@ function SortableCard({
       {...attributes}
       {...listeners}
     >
-      <Face v={v} lang={lang} />
+      <Face v={v} lang={p.lang} identity={p.identity} showSubTags={p.showSubTags} />
     </div>
   )
 }
