@@ -33,6 +33,7 @@ import {
   keep,
   mill,
   move,
+  moveRandom,
   mulligan,
   newGame,
   nextTurn,
@@ -191,11 +192,13 @@ export function Playtest({ deckId }: { deckId: string }) {
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    // スマホは指を少し動かすとドラッグ（その場で押し続けると長押しのメニュー）
-    useSensor(TouchSensor, { activationConstraint: { distance: 8 } }),
+    // スマホは少し押し続けるとドラッグ開始（すぐ指を動かせばスクロール）。
+    // 動かさずに指を離すと長押しとしてメニューを開く（onDragEnd）
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
   )
   const [dragging, setDragging] = useState<string | null>(null)
   const lastDragEnd = useRef(0)
+  const draggingRef = useRef(false)
 
   if (deck === undefined || views === undefined) return <div className="page">読み込み中…</div>
   if (deck === null) {
@@ -227,7 +230,7 @@ export function Playtest({ deckId }: { deckId: string }) {
     else setMenu(iid)
   }
   const openMenu = (iid: string) => {
-    if (Date.now() - lastDragEnd.current < 250) return
+    if (draggingRef.current || Date.now() - lastDragEnd.current < 250) return
     setMenu(iid)
   }
   const cardProps = {
@@ -242,14 +245,21 @@ export function Playtest({ deckId }: { deckId: string }) {
   }
 
   function onDragStart(e: DragStartEvent) {
+    draggingRef.current = true
     setDragging(String(e.active.id))
     setHover(null)
   }
   function onDragEnd(e: DragEndEvent) {
     lastDragEnd.current = Date.now()
+    draggingRef.current = false
     setDragging(null)
-    if (!e.over) return
     const iid = String(e.active.id)
+    // 指で押し続けて動かさずに離した = 長押し
+    if (Math.hypot(e.delta.x, e.delta.y) < 10 && typeof TouchEvent !== 'undefined' && e.activatorEvent instanceof TouchEvent) {
+      setMenu(iid)
+      return
+    }
+    if (!e.over) return
     const id = String(e.over.id)
     // 戦場は段（bf:creature など）ごとの置き場
     if (id.startsWith('bf:')) {
@@ -277,7 +287,10 @@ export function Playtest({ deckId }: { deckId: string }) {
       collisionDetection={pointerWithin}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      onDragCancel={() => setDragging(null)}
+      onDragCancel={() => {
+        draggingRef.current = false
+        setDragging(null)
+      }}
     >
       <div className="play" style={{ '--pc-size': `${prefs.size}px` } as React.CSSProperties}>
         <header className="play-top">
@@ -453,6 +466,11 @@ export function Playtest({ deckId }: { deckId: string }) {
           s={s}
           cardProps={cardProps}
           onShuffle={() => apply((g) => shuffleLibrary(g))}
+          onMoveRest={(ids, to, pos) => {
+            apply((g) => moveRandom(g, ids, to, pos))
+            setViewer(null)
+          }}
+          hidden={!!dragging}
           onClose={() => setViewer(null)}
         />
       )}
@@ -469,7 +487,8 @@ export function Playtest({ deckId }: { deckId: string }) {
           }}
           onClose={() => setMenu(null)}
           // ライブラリーの一覧から動かしたら、一覧も閉じる
-          onMoved={(from) => from === 'library' && setViewer(null)}
+          // ライブラリーを探しているときは、1枚動かしたら一覧を閉じる（上から見ているときは閉じない）
+          onMoved={(from) => from === 'library' && !viewer?.ids && setViewer(null)}
         />
       )}
 
@@ -648,13 +667,16 @@ function CardMenu({
   const d = s.defs[c.def]
   const zone = zoneOf(s, iid)!
   const img = imageOf(s, c)
+  // 長押しで開いた直後に指を離したクリックでは閉じない
+  const [openedAt] = useState(() => Date.now())
+  const closeSoon = () => Date.now() - openedAt > 400 && onClose()
   const go = (to: Zone, pos?: 'top' | 'bottom') => {
     apply((g) => move(g, iid, to, pos))
     onClose()
     onMoved?.(zone)
   }
   return (
-    <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
+    <div className="modal-backdrop sheet-backdrop" onClick={closeSoon}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal>
         <div className="sheet-head">
           {img && <img src={img} alt="" onClick={onZoom} />}
@@ -802,15 +824,22 @@ function ZoneViewer({
   s,
   cardProps,
   onShuffle,
+  onMoveRest,
+  hidden,
   onClose,
 }: {
   viewer: Viewer
   s: GameState
   cardProps: CardProps
   onShuffle: () => void
+  /** 上から見ているカードの残りを、ランダムな順でまとめて動かす */
+  onMoveRest: (ids: string[], to: Zone, pos?: 'top' | 'bottom') => void
+  /** ドラッグ中は場が見えるように一覧を隠す */
+  hidden: boolean
   onClose: () => void
 }) {
   const list = s.zones[viewer.zone]
+  const [rest, setRest] = useState(false)
   const searching = viewer.zone === 'library' && !viewer.ids
   // ライブラリーは上から順、墓地・追放は新しい順
   // 上からX枚を見ているときは、開いたときのカードのうち、まだ上のほうに残っているものだけ（下へ送ったら消える）
@@ -823,12 +852,21 @@ function ZoneViewer({
   const title =
     viewer.zone === 'library'
       ? viewer.top
-        ? `ライブラリーの上から${viewer.top}枚（左が一番上。下へ送ると消えます）`
+        ? `ライブラリーの上から${viewer.top}枚（左が一番上）`
         : 'ライブラリー'
       : `${ZONE_LABELS[viewer.zone]}（左が新しい）`
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal zone-viewer" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal>
+    <div className={`modal-backdrop viewer-backdrop ${hidden ? 'drag-through' : ''}`} onClick={onClose}>
+      <div
+        className="modal zone-viewer"
+        role="dialog"
+        aria-modal
+        onClick={(e) => {
+          e.stopPropagation()
+          // 上から見ているとき、カードやボタン以外の所をタップすると残りの行き先を選ぶ
+          if (viewer.ids && ids.length && !(e.target as HTMLElement).closest('.pt-card, button, .rest-menu')) setRest(true)
+        }}
+      >
         <div className="sheet-head">
           <b>
             {title} {ids.length}枚
@@ -838,13 +876,47 @@ function ZoneViewer({
           </button>
         </div>
         {searching && <p className="hint">マナ総量順（土地は0）、同じマナ総量の中は色順に並べています。</p>}
-        <p className="hint">カードをタップすると移動先を選べます。</p>
+        <p className="hint">
+          カードをタップすると移動先を選べます。ドラッグで場の各領域へ動かすこともできます。
+          {viewer.ids && ' 何もない所をタップすると、残りをまとめて動かせます。'}
+        </p>
         <div className="viewer-cards">
           {ids.map((iid) => (
-            <PlayCardView key={iid} iid={iid} {...cardProps} onTap={cardProps.onLong} noDrag />
+            <PlayCardView key={iid} iid={iid} {...cardProps} onTap={cardProps.onLong} />
           ))}
           {!ids.length && <p className="hint">カードがありません。</p>}
         </div>
+        {viewer.ids && ids.length > 0 && (
+          <div className="rest-menu">
+            {!rest ? (
+              <button type="button" onClick={() => setRest(true)}>
+                残り{ids.length}枚をまとめて移動…
+              </button>
+            ) : (
+              <>
+                <span>残り{ids.length}枚をランダムな順で</span>
+                <div className="sheet-moves">
+                  {(
+                    [
+                      ['library', 'bottom', 'ライブラリーの下へ'],
+                      ['library', 'top', 'ライブラリーの上へ'],
+                      ['graveyard', undefined, '墓地へ'],
+                      ['exile', undefined, '追放へ'],
+                      ['hand', undefined, '手札へ'],
+                    ] as const
+                  ).map(([to, pos, label]) => (
+                    <button key={label} type="button" onClick={() => onMoveRest(ids, to, pos)}>
+                      {label}
+                    </button>
+                  ))}
+                  <button type="button" className="ghost" onClick={() => setRest(false)}>
+                    やめる
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         {viewer.zone === 'library' && !viewer.top && (
           <div className="row">
             <button
