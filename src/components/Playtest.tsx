@@ -26,7 +26,7 @@ import {
   draw,
   flip,
   imageOf,
-  isLand,
+  laneOf,
   keep,
   mill,
   move,
@@ -85,6 +85,8 @@ interface History {
   past: GameState[]
   present: GameState | null
 }
+
+const LANE_LABELS = { creature: 'クリーチャー', land: '土地', other: 'その他' }
 
 type SearchSort = 'cmc' | 'color'
 const COLOR_RANK = ['W', 'U', 'B', 'R', 'G', 'multi', 'colorless', 'land']
@@ -232,8 +234,11 @@ export function Playtest({ deckId }: { deckId: string }) {
   }
 
   const bf = s.zones.battlefield
-  const lands = bf.filter((iid) => isLand(s.defs[s.cards[iid].def]))
-  const others = bf.filter((iid) => !isLand(s.defs[s.cards[iid].def]))
+  const lanes = (['creature', 'land', 'other'] as const).map((lane) => ({
+    lane,
+    label: LANE_LABELS[lane],
+    ids: bf.filter((iid) => laneOf(s, iid) === lane),
+  }))
   const top = (z: Zone) => s.zones[z].at(-1)
 
   return (
@@ -270,8 +275,8 @@ export function Playtest({ deckId }: { deckId: string }) {
             </button>
           </div>
           <span className="spacer" />
-          <button type="button" onClick={undo} disabled={!hist.past.length}>
-            ↶ 戻す
+          <button type="button" onClick={undo} disabled={!hist.past.length} aria-label="戻す">
+            ↶<span className="hide-sm"> 戻す</span>
           </button>
           {s.phase === 'play' && (
             <button type="button" className="primary" onClick={() => apply(nextTurn)}>
@@ -353,19 +358,19 @@ export function Playtest({ deckId }: { deckId: string }) {
         </div>
 
         <DropArea zone="battlefield" className="battlefield">
-          {bf.length === 0 && <p className="hint empty">戦場（手札のカードをタップして「戦場へ」）</p>}
-          <div className="bf-row">
-            {others.map((iid) => (
-              <PlayCardView key={iid} iid={iid} {...cardProps} />
-            ))}
-          </div>
-          {lands.length > 0 && (
-            <div className="bf-row lands">
-              {lands.map((iid) => (
-                <PlayCardView key={iid} iid={iid} {...cardProps} />
-              ))}
+          {lanes.map((l) => (
+            <div key={l.lane} className={`bf-lane ${l.lane}`}>
+              <span className="zone-label">
+                {l.label}
+                {l.lane === 'other' && <span className="hide-sm">（PW・エンチャント等）</span>} {l.ids.length || ''}
+              </span>
+              <div className="bf-cards">
+                {l.ids.map((iid) => (
+                  <PlayCardView key={iid} iid={iid} {...cardProps} />
+                ))}
+              </div>
             </div>
-          )}
+          ))}
         </DropArea>
 
         <DropArea zone="hand" className={`hand ${s.phase === 'bottom' ? 'choosing' : ''}`}>

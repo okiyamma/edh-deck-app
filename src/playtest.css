@@ -6,8 +6,9 @@
   --zone-w: 64px;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   max-width: 1600px;
   margin: 0 auto;
   user-select: none;
@@ -123,29 +124,47 @@
   opacity: 0.6;
 }
 
+.play-root {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.site-footer.compact {
+  flex: none;
+  width: 100%;
+  padding: 2px 8px;
+  font-size: 0.62rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .battlefield {
   flex: 1;
-  min-height: 120px;
-  overflow: auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow: hidden;
   padding: 8px;
   margin: 0 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: color-mix(in srgb, var(--panel) 60%, var(--bg));
 }
-.battlefield .empty {
-  margin: 0;
+.bf-lane {
+  min-width: 0;
+  overflow: auto;
+  padding: 0 4px;
 }
-.bf-row {
+.bf-lane + .bf-lane {
+  border-left: 1px dashed var(--line);
+}
+.bf-cards {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  min-height: 4px;
-}
-.bf-row.lands {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--line);
+  align-content: flex-start;
 }
 
 .hand {
@@ -362,15 +381,31 @@
 
 @media (max-width: 640px) {
   .play {
-    --hand-w: 84px;
-    --zone-w: 44px;
+    --hand-w: 72px;
+    --zone-w: 36px;
+  }
+  .hide-sm {
+    display: none;
+  }
+  .life button {
+    min-width: 30px;
+    padding: 4px 6px;
+  }
+  .life .life-value {
+    min-width: 3.6em;
+  }
+  .play-turn {
+    min-width: 2em;
   }
   .play-top {
-    gap: 4px;
+    gap: 3px;
     padding: 4px;
+    flex-wrap: nowrap;
   }
   .play-top button {
-    padding: 4px 8px;
+    padding: 4px 7px;
+    min-width: 0;
+    white-space: nowrap;
   }
   .battlefield {
     margin: 0 4px;
