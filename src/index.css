@@ -536,3 +536,15 @@ textarea {
     display: none;
   }
 }
+
+.site-footer {
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 16px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.site-footer a {
+  color: inherit;
+}
