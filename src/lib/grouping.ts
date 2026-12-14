@@ -1,0 +1,146 @@
+import type { CachedCard, DeckCardView } from './types'
+
+export type GroupBy = 'none' | 'type' | 'cmc' | 'color'
+export type SortBy = 'cmc' | 'name'
+export type NameLang = 'ja' | 'en'
+
+export const GROUP_LABELS: Record<GroupBy, string> = {
+  none: 'なし',
+  type: 'カードタイプ',
+  cmc: 'マナ総量',
+  color: '色',
+}
+export const SORT_LABELS: Record<SortBy, string> = {
+  cmc: 'マナ総量',
+  name: '名前',
+}
+
+export interface Group {
+  key: string
+  label: string
+  cards: DeckCardView[]
+  count: number
+}
+
+const TYPE_ORDER: [string, string][] = [
+  ['Creature', 'クリーチャー'],
+  ['Planeswalker', 'プレインズウォーカー'],
+  ['Battle', 'バトル'],
+  ['Land', '土地'],
+  ['Instant', 'インスタント'],
+  ['Sorcery', 'ソーサリー'],
+  ['Artifact', 'アーティファクト'],
+  ['Enchantment', 'エンチャント'],
+]
+
+/** 表面のタイプ行から主タイプを決める */
+export function primaryType(c: CachedCard): string {
+  const front = c.typeLine.split('//')[0]
+  for (const [en] of TYPE_ORDER) if (front.includes(en)) return en
+  return 'Other'
+}
+
+const COLOR_ORDER = ['W', 'U', 'B', 'R', 'G'] as const
+const COLOR_JA: Record<string, string> = { W: '白', U: '青', B: '黒', R: '赤', G: '緑' }
+
+export function colorKey(c: CachedCard): string {
+  if (primaryType(c) === 'Land') return 'land'
+  if (c.colors.length === 0) return 'colorless'
+  if (c.colors.length > 1) return 'multi'
+  return c.colors[0]
+}
+
+export function displayName(c: CachedCard, lang: NameLang, front = false): string {
+  if (lang === 'ja' && c.jaName) return front ? (c.jaFrontName ?? c.jaName) : c.jaName
+  return front ? c.frontName : c.name
+}
+
+function groupOf(v: DeckCardView, by: GroupBy): { key: string; label: string; rank: number } {
+  const c = v.card
+  switch (by) {
+    case 'none':
+      return { key: 'all', label: 'メインデッキ', rank: 0 }
+    case 'type': {
+      const t = primaryType(c)
+      const i = TYPE_ORDER.findIndex(([en]) => en === t)
+      return { key: t, label: i >= 0 ? TYPE_ORDER[i][1] : 'その他', rank: i >= 0 ? i : 99 }
+    }
+    case 'cmc': {
+      if (primaryType(c) === 'Land') return { key: 'land', label: '土地', rank: 100 }
+      const n = Math.min(Math.floor(c.cmc), 7)
+      return { key: String(n), label: n === 7 ? '7以上' : String(n), rank: n }
+    }
+    case 'color': {
+      const k = colorKey(c)
+      const order = [...COLOR_ORDER, 'multi', 'colorless', 'land']
+      const label =
+        k === 'multi' ? '多色' : k === 'colorless' ? '無色' : k === 'land' ? '土地' : COLOR_JA[k]
+      return { key: k, label, rank: order.indexOf(k) }
+    }
+  }
+}
+
+function compare(a: DeckCardView, b: DeckCardView, sort: SortBy, lang: NameLang): number {
+  const byName = () =>
+    displayName(a.card, lang).localeCompare(displayName(b.card, lang), lang === 'ja' ? 'ja' : 'en')
+  if (sort === 'cmc') {
+    // 土地は最後に
+    const la = primaryType(a.card) === 'Land' ? 1 : 0
+    const lb = primaryType(b.card) === 'Land' ? 1 : 0
+    return la - lb || a.card.cmc - b.card.cmc || byName()
+  }
+  return byName()
+}
+
+/** 統率者を先頭の独立グループにし、残りを指定の軸でグループ分け・並べ替えする */
+export function buildGroups(
+  cards: DeckCardView[],
+  by: GroupBy,
+  sort: SortBy,
+  lang: NameLang,
+): Group[] {
+  const groups = new Map<string, Group & { rank: number }>()
+  const add = (key: string, label: string, rank: number, v: DeckCardView) => {
+    let g = groups.get(key)
+    if (!g) {
+      g = { key, label, rank, cards: [], count: 0 }
+      groups.set(key, g)
+    }
+    g.cards.push(v)
+    g.count += v.qty
+  }
+  for (const v of cards) {
+    if (v.board === 'commander') add('__commander', '統率者', -10, v)
+    else if (v.board === 'side') add('__side', 'サイドボード', 1000, v)
+    else if (v.board === 'maybe') add('__maybe', '検討中', 1001, v)
+    else {
+      const g = groupOf(v, by)
+      add(g.key, g.label, g.rank, v)
+    }
+  }
+  const list = [...groups.values()].sort((a, b) => a.rank - b.rank)
+  for (const g of list) g.cards.sort((a, b) => compare(a, b, sort, lang))
+  return list
+}
+
+/** テキストパイルの帯の色 */
+export function bandColor(c: CachedCard): string {
+  switch (colorKey(c)) {
+    case 'W':
+      return '#f4efd6'
+    case 'U':
+      return '#c9def2'
+    case 'B':
+      return '#c9c2bf'
+    case 'R':
+      return '#f3c5b3'
+    case 'G':
+      return '#c8e2c4'
+    case 'multi':
+      return '#ead697'
+    case 'land':
+      return '#e0d3bf'
+    default:
+      return '#dadde0'
+  }
+}
