@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLongPress } from '../hooks/useLongPress'
 import { db } from '../lib/db'
 import { loadDeckViews } from '../lib/deckViews'
-import { bandColor, displayName, type NameLang } from '../lib/grouping'
+import { bandColor, colorKey, displayName, primaryType, type NameLang } from '../lib/grouping'
 import { openDeck } from '../lib/nav'
 import {
   addCounter,
@@ -84,6 +84,29 @@ function nameLang(): NameLang {
 interface History {
   past: GameState[]
   present: GameState | null
+}
+
+type SearchSort = 'cmc' | 'color'
+const COLOR_RANK = ['W', 'U', 'B', 'R', 'G', 'multi', 'colorless', 'land']
+
+/** ライブラリーを探すときの並び（土地は最後） */
+function searchCompare(s: GameState, sort: SearchSort, lang: NameLang) {
+  const info = (iid: string) => {
+    const c = s.defs[s.cards[iid].def].card
+    return {
+      land: primaryType(c) === 'Land' ? 1 : 0,
+      cmc: c.cmc,
+      color: COLOR_RANK.indexOf(colorKey(c)),
+      name: displayName(c, lang),
+    }
+  }
+  return (a: string, b: string) => {
+    const x = info(a)
+    const y = info(b)
+    const byCmc = x.land - y.land || x.cmc - y.cmc
+    const byColor = x.color - y.color
+    return (sort === 'cmc' ? byCmc || byColor : byColor || byCmc) || x.name.localeCompare(y.name, 'ja')
+  }
 }
 
 /** top: ライブラリーの上から見ている枚数。ids: 開いた時点のその枚数分のカード */
@@ -705,19 +728,21 @@ function ZoneViewer({
   onClose: () => void
 }) {
   const list = s.zones[viewer.zone]
+  const [sort, setSort] = useState<SearchSort>('cmc')
+  const searching = viewer.zone === 'library' && !viewer.ids
   // ライブラリーは上から順、墓地・追放は新しい順
   // 上からX枚を見ているときは、開いたときのカードのうち、まだ上のほうに残っているものだけ（下へ送ったら消える）
   const ids = useMemo(() => {
     if (viewer.zone !== 'library') return [...list].reverse()
-    if (!viewer.ids) return list
+    if (!viewer.ids) return [...list].sort(searchCompare(s, sort, cardProps.lang))
     const n = viewer.ids.length
     return list.slice(0, n).filter((iid) => viewer.ids!.includes(iid))
-  }, [list, viewer])
+  }, [list, viewer, sort, s, cardProps.lang])
   const title =
     viewer.zone === 'library'
       ? viewer.top
         ? `ライブラリーの上から${viewer.top}枚（左が一番上。下へ送ると消えます）`
-        : 'ライブラリー（左が一番上）'
+        : 'ライブラリー'
       : `${ZONE_LABELS[viewer.zone]}（左が新しい）`
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -730,6 +755,17 @@ function ZoneViewer({
             ×
           </button>
         </div>
+        {searching && (
+          <div className="row">
+            並び順
+            <button type="button" className={sort === 'cmc' ? 'active' : ''} onClick={() => setSort('cmc')}>
+              マナ総量順
+            </button>
+            <button type="button" className={sort === 'color' ? 'active' : ''} onClick={() => setSort('color')}>
+              色順
+            </button>
+          </div>
+        )}
         <p className="hint">カードをタップすると移動先を選べます。</p>
         <div className="viewer-cards">
           {ids.map((iid) => (

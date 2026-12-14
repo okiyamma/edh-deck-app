@@ -171,7 +171,12 @@
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-/* カード1枚。タップ状態は90度回転し、横幅を高さ分取る */
+/* カード1枚。タップ状態は90度回転し、横幅を高さ分取る。
+   高さはその場の --pc-w から求める（手札・統率領域は幅だけ変えるため） */
+.pt-slot,
+.pt-card {
+  --pc-h: calc(var(--pc-w) * 680 / 488);
+}
 .pt-slot {
   flex: none;
   width: var(--pc-w);
@@ -218,7 +223,6 @@
 }
 .pt-card.dragging {
   --pc-w: 110px;
-  --pc-h: calc(110px * 680 / 488);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
 }
 .pt-name {
