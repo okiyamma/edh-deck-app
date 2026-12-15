@@ -403,6 +403,7 @@ export function Playtest({ deckId }: { deckId: string }) {
           </DropArea>
           <DropArea zone="graveyard" className="zone-box">
             <PileButton
+              key={top('graveyard') ?? 'empty'}
               label="墓地"
               s={s}
               iid={top('graveyard')}
@@ -413,6 +414,7 @@ export function Playtest({ deckId }: { deckId: string }) {
           </DropArea>
           <DropArea zone="exile" className="zone-box">
             <PileButton
+              key={top('exile') ?? 'empty'}
               label="追放"
               s={s}
               iid={top('exile')}

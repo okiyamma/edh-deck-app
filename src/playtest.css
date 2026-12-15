@@ -473,4 +473,10 @@
 }
 .pile-btn:not(:disabled) {
   touch-action: manipulation;
+  -webkit-touch-callout: none;
+}
+/* 画像の長押しで iOS の画像メニューやドラッグが出ないよう、指はボタンで受ける */
+.pile-btn img {
+  pointer-events: none;
+  -webkit-user-drag: none;
 }
