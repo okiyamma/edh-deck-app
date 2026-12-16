@@ -353,12 +353,27 @@
   align-items: center;
   gap: 4px;
 }
+.stepper {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.stepper button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+}
 .num-input {
-  width: 4em;
+  width: 3em;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
+  /* 16px 未満だと iPhone で入力時に画面が拡大される */
+  font-size: 16px;
+  text-align: center;
 }
 
 .zone-viewer {
