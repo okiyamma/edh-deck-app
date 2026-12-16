@@ -20,7 +20,17 @@ import { bandColor, colorKey, displayName, primaryType, type NameLang } from '..
 import { openDeck } from '../lib/nav'
 import {
   addCounter,
+  addToken,
   adjustCasts,
+  adjustMana,
+  adjustToken,
+  clearMana,
+  MANA_COLORS,
+  manaTotal,
+  moveToken,
+  removeToken,
+  spendMana,
+  TOKEN_KINDS,
   bottomCount,
   commanderTax,
   defsFromDeck,
@@ -45,7 +55,10 @@ import {
   zoneOf,
   type BattlefieldLane,
   type GameState,
+  type ManaColor,
   type PlayCard,
+  type TokenKind,
+  type TokenStack,
   type Zone,
 } from '../lib/playtest'
 import '../playtest.css'
@@ -140,6 +153,8 @@ export function Playtest({ deckId }: { deckId: string }) {
   const [viewer, setViewer] = useState<Viewer | null>(null)
   const [libMenu, setLibMenu] = useState(false)
   const [more, setMore] = useState(false)
+  const [tokenBox, setTokenBox] = useState(false)
+  const [manaOpen, setManaOpen] = useState(false)
   const s = hist.present
   const lang: NameLang = prefs.ja ? deckLang : 'en'
 
@@ -184,6 +199,8 @@ export function Playtest({ deckId }: { deckId: string }) {
       } else if (e.key === 'Escape') {
         setMenu(null)
         setZoom(null)
+        setTokenBox(false)
+        setManaOpen(false)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -197,6 +214,8 @@ export function Playtest({ deckId }: { deckId: string }) {
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
   )
   const [dragging, setDragging] = useState<string | null>(null)
+  /** ドラッグ中のトークンの種類（置き場から、または戦場のトークン） */
+  const [dragTok, setDragTok] = useState<TokenKind | null>(null)
   const lastDragEnd = useRef(0)
   const draggingRef = useRef(false)
 
@@ -244,18 +263,54 @@ export function Playtest({ deckId }: { deckId: string }) {
     },
   }
 
+  const tokens = s.tokens ?? []
+  // トークン: クリック（タップ）で+1、右クリック・長押しで−1（0 になったら消える）
+  const tokenProps = {
+    onTap: (id: string) => {
+      if (Date.now() - lastDragEnd.current < 250) return
+      apply((g) => adjustToken(g, id, 1))
+    },
+    onDown: (id: string) => {
+      if (draggingRef.current || Date.now() - lastDragEnd.current < 250) return
+      apply((g) => adjustToken(g, id, -1))
+    },
+  }
+
   function onDragStart(e: DragStartEvent) {
     draggingRef.current = true
-    setDragging(dragIid(e.active))
+    const data = e.active.data.current as DragData | undefined
+    if (data?.tokenKind) setDragTok(data.tokenKind)
+    else if (data?.tokenId) setDragTok(tokens.find((t) => t.id === data.tokenId)?.kind ?? null)
+    else setDragging(dragIid(e.active))
     setHover(null)
   }
   function onDragEnd(e: DragEndEvent) {
     lastDragEnd.current = Date.now()
     draggingRef.current = false
     setDragging(null)
-    const iid = dragIid(e.active)
+    setDragTok(null)
     // 指で押し続けて動かさずに離した = 長押し
-    if (Math.hypot(e.delta.x, e.delta.y) < 10 && typeof TouchEvent !== 'undefined' && e.activatorEvent instanceof TouchEvent) {
+    const longPress =
+      Math.hypot(e.delta.x, e.delta.y) < 10 && typeof TouchEvent !== 'undefined' && e.activatorEvent instanceof TouchEvent
+    const data = e.active.data.current as DragData | undefined
+    const over = e.over ? String(e.over.id) : null
+    const overLane = over?.startsWith('bf:') ? (over.slice(3) as BattlefieldLane) : null
+    if (data?.tokenKind) {
+      // 置き場のトークンは何度でも出せる（置き場の中身は減らない）
+      if (longPress) setTokenBox(true)
+      else if (overLane) apply((g) => addToken(g, data.tokenKind!, overLane))
+      return
+    }
+    if (data?.tokenId) {
+      const id = data.tokenId
+      if (longPress) apply((g) => adjustToken(g, id, -1))
+      else if (overLane) apply((g) => moveToken(g, id, overLane))
+      // 戦場の外へ出したトークンは消える
+      else if (over) apply((g) => removeToken(g, id))
+      return
+    }
+    const iid = dragIid(e.active)
+    if (longPress) {
       setMenu(iid)
       return
     }
@@ -268,6 +323,7 @@ export function Playtest({ deckId }: { deckId: string }) {
       apply((g) => move(g, iid, 'battlefield', 'top', lane))
       return
     }
+    if (id === 'tokens') return
     const to = id as Zone
     if (zoneOf(s!, iid) === to) return
     apply((g) => move(g, iid, to, 'top'))
@@ -295,6 +351,7 @@ export function Playtest({ deckId }: { deckId: string }) {
       onDragCancel={() => {
         draggingRef.current = false
         setDragging(null)
+        setDragTok(null)
       }}
     >
       <div className="play" style={{ '--pc-size': `${prefs.size}px` } as React.CSSProperties}>
@@ -322,13 +379,21 @@ export function Playtest({ deckId }: { deckId: string }) {
               ＋
             </button>
           </div>
+          <FloatingMana
+            total={manaTotal(s.mana)}
+            colored={MANA_COLORS.filter((c) => c !== 'C' && (s.mana?.[c] ?? 0) > 0)}
+            onUp={() => apply((g) => adjustMana(g, 'C', 1))}
+            onDown={() => apply(spendMana)}
+            onOpen={() => setManaOpen(true)}
+          />
           <span className="spacer" />
           <button type="button" onClick={undo} disabled={!hist.past.length} aria-label="戻す">
             ↶<span className="hide-sm"> 戻す</span>
           </button>
           {s.phase === 'play' && (
-            <button type="button" className="primary" onClick={() => apply(nextTurn)}>
-              次のターン
+            <button type="button" className="primary" onClick={() => apply(nextTurn)} aria-label="次のターン">
+              <span className="hide-xs">次のターン</span>
+              <span className="show-xs">T{s.turn + 1}へ</span>
             </button>
           )}
           <button type="button" className={more ? 'active' : ''} onClick={() => setMore((m) => !m)} aria-label="その他">
@@ -379,6 +444,7 @@ export function Playtest({ deckId }: { deckId: string }) {
             </label>
             <p className="hint">
               タップ: 手札・統率領域は戦場へ（インスタント・ソーサリーは墓地へ）、戦場はタップ／アンタップ、ライブラリーは1枚引く。長押し（PCは右クリックも）でメニュー（移動先・拡大など）。ドラッグでも移動でき（スマホは指を滑らせる）、PC は Ctrl+Z で取り消し。
+              トークンは置き場から戦場へドラッグ（タップで一覧）。戦場のトークンはタップで+1、長押し（PCは右クリック）で−1、0で消滅。浮きマナは◇の数字を長押し（タップでも可）で色ごとの内訳、次のターンで0に戻ります。
             </p>
           </div>
         )}
@@ -423,6 +489,9 @@ export function Playtest({ deckId }: { deckId: string }) {
               onClick={() => openPile('exile')}
             />
           </DropArea>
+          <DropArea zone="tokens" className="zone-box">
+            <TokenPile canDrag={!tokenBox} onClick={() => !draggingRef.current && Date.now() - lastDragEnd.current >= 250 && setTokenBox(true)} />
+          </DropArea>
         </div>
 
         <section className="battlefield">
@@ -436,6 +505,11 @@ export function Playtest({ deckId }: { deckId: string }) {
                 {l.ids.map((iid) => (
                   <PlayCardView key={iid} iid={iid} {...cardProps} />
                 ))}
+                {tokens
+                  .filter((t) => t.lane === l.lane)
+                  .map((t) => (
+                    <TokenView key={t.id} t={t} {...tokenProps} />
+                  ))}
               </div>
             </DropArea>
           ))}
@@ -461,7 +535,22 @@ export function Playtest({ deckId }: { deckId: string }) {
             <CardFace s={s} c={s.cards[dragging]} lang={lang} />
           </div>
         )}
+        {dragTok && (
+          <div className="pt-card dragging">
+            <TokenFace kind={dragTok} />
+          </div>
+        )}
       </DragOverlay>
+
+      {tokenBox && (
+        <TokenBox
+          hidden={!!dragTok}
+          onAdd={(kind) => apply((g) => addToken(g, kind))}
+          onClose={() => setTokenBox(false)}
+        />
+      )}
+
+      {manaOpen && <ManaPanel s={s} apply={apply} onClose={() => setManaOpen(false)} />}
 
       {hover && !menu && !zoom && s.cards[hover] && imageOf(s, s.cards[hover], true) && (
         <div className="hover-preview" aria-hidden>
@@ -571,8 +660,8 @@ function DropArea({
   style,
   children,
 }: {
-  /** ゾーン、または戦場の段（bf:creature など） */
-  zone: Zone | `bf:${BattlefieldLane}`
+  /** ゾーン、戦場の段（bf:creature など）、またはトークン置き場 */
+  zone: Zone | `bf:${BattlefieldLane}` | 'tokens'
   className: string
   style?: React.CSSProperties
   children: React.ReactNode
@@ -583,6 +672,13 @@ function DropArea({
       {children}
     </section>
   )
+}
+
+/** ドラッグするものの情報。墓地・追放の山は一番上のカード、トークンは種類か戦場のトークン */
+interface DragData {
+  iid?: string
+  tokenKind?: TokenKind
+  tokenId?: string
 }
 
 /** 墓地・追放の山は data.iid に一番上のカードを持つ */
@@ -1004,6 +1100,241 @@ function ZoomView({ s, c, lang, onClose }: { s: GameState; c: PlayCard; lang: Na
           <button type="button" onClick={onClose}>
             閉じる
           </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const TOKEN_LABEL: Record<TokenKind, string> = Object.fromEntries(TOKEN_KINDS.map((t) => [t.kind, t.label])) as Record<
+  TokenKind,
+  string
+>
+
+/** トークンの絵（画像は使わず、種類が分かる程度に描く） */
+function TokenFace({ kind }: { kind: TokenKind }) {
+  if (kind === 'treasure') {
+    return (
+      <div className="token-face treasure">
+        <span className="token-type">トークン</span>
+        <span className="token-gem" aria-hidden />
+        <b>宝物</b>
+      </div>
+    )
+  }
+  return (
+    <div className="token-face creature">
+      <span className="token-type">トークン</span>
+      <b className="token-pt">{kind}</b>
+    </div>
+  )
+}
+
+/** トークン置き場: 宝物を一番上に重ねた山。ドラッグで宝物を戦場へ、タップで一覧 */
+function TokenPile({ canDrag, onClick }: { canDrag: boolean; onClick: () => void }) {
+  const { attributes, listeners, setNodeRef } = useDraggable({
+    id: 'tokpile:pile',
+    data: { tokenKind: 'treasure' } satisfies DragData,
+    disabled: !canDrag,
+  })
+  return (
+    <button
+      type="button"
+      ref={setNodeRef}
+      className="pile-btn token-pile"
+      onClick={onClick}
+      aria-label="トークン（ドラッグで宝物を戦場へ、タップで一覧）"
+      {...(canDrag ? { ...attributes, ...listeners } : {})}
+    >
+      <span className="zone-label">トークン</span>
+      <span className="token-stack">
+        {[...TOKEN_KINDS].reverse().map((t) => (
+          <span key={t.kind} className="pt-card">
+            <TokenFace kind={t.kind} />
+          </span>
+        ))}
+      </span>
+      <b>∞</b>
+    </button>
+  )
+}
+
+/** トークン置き場の一覧。タップで戦場へ1つ出す、ドラッグで好きな段へ */
+function TokenBox({
+  hidden,
+  onAdd,
+  onClose,
+}: {
+  hidden: boolean
+  onAdd: (kind: TokenKind) => void
+  onClose: () => void
+}) {
+  return (
+    <div className={`modal-backdrop sheet-backdrop ${hidden ? 'drag-through' : ''}`} onClick={onClose}>
+      <div className="sheet token-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal>
+        <div className="sheet-head">
+          <b>トークン</b>
+          <button type="button" className="ghost close" onClick={onClose} aria-label="閉じる">
+            ×
+          </button>
+        </div>
+        <p className="hint">タップで戦場に1つ出します（何度でも出せます）。ドラッグで段を選んで出すこともできます。</p>
+        <div className="viewer-cards">
+          {TOKEN_KINDS.map((t) => (
+            <TokenSource key={t.kind} kind={t.kind} onAdd={onAdd} />
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function TokenSource({ kind, onAdd }: { kind: TokenKind; onAdd: (kind: TokenKind) => void }) {
+  const { attributes, listeners, setNodeRef } = useDraggable({
+    id: `tokpile:${kind}`,
+    data: { tokenKind: kind } satisfies DragData,
+  })
+  return (
+    <button
+      type="button"
+      ref={setNodeRef}
+      className="pt-card token-source"
+      onClick={() => onAdd(kind)}
+      aria-label={`${TOKEN_LABEL[kind]}を戦場に出す`}
+      {...attributes}
+      {...listeners}
+    >
+      <TokenFace kind={kind} />
+    </button>
+  )
+}
+
+/** 戦場のトークン（同じ種類は1枚にまとめて数を出す） */
+function TokenView({
+  t,
+  onTap,
+  onDown,
+}: {
+  t: TokenStack
+  onTap: (id: string) => void
+  onDown: (id: string) => void
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `tok:${t.id}`,
+    data: { tokenId: t.id } satisfies DragData,
+  })
+  const press = useLongPress({ onTap: () => onTap(t.id), onLong: () => onDown(t.id), onRightClick: () => onDown(t.id) })
+  return (
+    <div className="pt-slot">
+      <div
+        ref={setNodeRef}
+        className={`pt-card token ${isDragging ? 'placeholder' : ''}`}
+        aria-label={`${TOKEN_LABEL[t.kind]} ${t.count}個（タップで増やす、長押し・右クリックで減らす）`}
+        {...attributes}
+        {...listeners}
+        {...press}
+      >
+        <TokenFace kind={t.kind} />
+        <span className="token-count">×{t.count}</span>
+      </div>
+    </div>
+  )
+}
+
+/** 無色マナの記号 */
+function ColorlessIcon() {
+  return (
+    <svg className="mana-icon" viewBox="0 0 20 20" aria-hidden>
+      <circle cx="10" cy="10" r="9.5" fill="#cbc6c0" stroke="#0005" />
+      <path d="M10 3.2 C11 7.6 12.4 9 16.8 10 C12.4 11 11 12.4 10 16.8 C9 12.4 7.6 11 3.2 10 C7.6 9 9 7.6 10 3.2Z" fill="#3a3734" />
+    </svg>
+  )
+}
+
+/** 浮きマナ: ライフと同じく−/＋。数字の長押し（タップ・右クリックも）で色ごとの内訳 */
+function FloatingMana({
+  total,
+  colored,
+  onUp,
+  onDown,
+  onOpen,
+}: {
+  total: number
+  /** 色マナが浮いている色（数字の下に小さく出す） */
+  colored: ManaColor[]
+  onUp: () => void
+  onDown: () => void
+  onOpen: () => void
+}) {
+  const press = useLongPress({ onTap: onOpen, onLong: onOpen, onRightClick: onOpen })
+  return (
+    <div className="life floating-mana" aria-label="浮きマナ">
+      <button type="button" onClick={onDown} disabled={!total} aria-label="浮きマナを1減らす">
+        −
+      </button>
+      <button type="button" className="life-value mana-value" {...press} aria-label={`浮きマナ ${total}（長押しで色ごと）`}>
+        <ColorlessIcon />
+        {total}
+        {colored.length > 0 && (
+          <span className="mana-dots" aria-hidden>
+            {colored.map((c) => (
+              <i key={c} className={`ms-bg-${c.toLowerCase()}`} />
+            ))}
+          </span>
+        )}
+      </button>
+      <button type="button" onClick={onUp} aria-label="浮きマナを1増やす">
+        ＋
+      </button>
+    </div>
+  )
+}
+
+const MANA_NAMES: Record<ManaColor, string> = { W: '白', U: '青', B: '黒', R: '赤', G: '緑', C: '無色' }
+
+function ManaPanel({
+  s,
+  apply,
+  onClose,
+}: {
+  s: GameState
+  apply: (f: (s: GameState) => GameState) => void
+  onClose: () => void
+}) {
+  // 長押しで開いた直後に指を離したクリックでは閉じない
+  const [openedAt] = useState(() => Date.now())
+  const closeSoon = () => Date.now() - openedAt > 400 && onClose()
+  return (
+    <div className="modal-backdrop sheet-backdrop" onClick={closeSoon}>
+      <div className="sheet mana-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal>
+        <div className="sheet-head">
+          <b>
+            浮きマナ 合計 {manaTotal(s.mana)}
+          </b>
+          <button type="button" className="ghost close" onClick={onClose} aria-label="閉じる">
+            ×
+          </button>
+        </div>
+        <div className="mana-rows">
+          {MANA_COLORS.map((c) => (
+            <div key={c} className="mana-row">
+              <span className={`ms ${c.toLowerCase()}`}>{c === 'C' ? '◇' : c}</span>
+              <span className="mana-name">{MANA_NAMES[c]}</span>
+              <button type="button" onClick={() => apply((g) => adjustMana(g, c, -1))} aria-label={`${MANA_NAMES[c]}を減らす`}>
+                −
+              </button>
+              <b>{s.mana?.[c] ?? 0}</b>
+              <button type="button" onClick={() => apply((g) => adjustMana(g, c, 1))} aria-label={`${MANA_NAMES[c]}を増やす`}>
+                ＋
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="sheet-row">
+          <button type="button" onClick={() => apply(clearMana)} disabled={!manaTotal(s.mana)}>
+            すべて0にする
+          </button>
+          <span className="hint">次のターンに進むと0に戻ります。</span>
         </div>
       </div>
     </div>

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addToken,
+  adjustMana,
+  adjustToken,
+  manaTotal,
+  moveToken,
+  spendMana,
   bottomCount,
   commanderTax,
   defsFromDeck,
@@ -155,5 +161,51 @@ describe('仮回し', () => {
     expect(s.zones.library[0]).toBe(c)
     s = nextTurn(s)
     expect(zoneOf(s, c)).toBe('hand')
+  })
+})
+
+describe('トークン', () => {
+  it('同じ段の同じ種類はまとめて数え、0で消える', () => {
+    let s = keep(start())
+    s = addToken(addToken(s, 'treasure'), 'treasure')
+    s = addToken(s, '1/1')
+    expect(s.tokens).toHaveLength(2)
+    const t = s.tokens!.find((x) => x.kind === 'treasure')!
+    expect(t).toMatchObject({ count: 2, lane: 'other' })
+    expect(s.tokens!.find((x) => x.kind === '1/1')!.lane).toBe('creature')
+    s = adjustToken(adjustToken(s, t.id, -1), t.id, -1)
+    expect(s.tokens!.some((x) => x.kind === 'treasure')).toBe(false)
+  })
+
+  it('段を移すと移した先の同じ種類とまとまる', () => {
+    let s = keep(start())
+    s = addToken(addToken(s, '2/2'), '2/2', 'other')
+    const a = s.tokens!.find((x) => x.lane === 'creature')!
+    s = moveToken(s, a.id, 'other')
+    expect(s.tokens).toEqual([expect.objectContaining({ kind: '2/2', lane: 'other', count: 2 })])
+  })
+
+  it('古い保存データ（tokens なし）でも出せる', () => {
+    const { tokens: _t, ...old } = keep(start())
+    expect(addToken(old, 'treasure').tokens).toHaveLength(1)
+  })
+})
+
+describe('浮きマナ', () => {
+  it('色ごとに数え、合計を出し、外側の−は無色から減らす', () => {
+    let s = keep(start())
+    s = adjustMana(adjustMana(adjustMana(s, 'C', 1), 'G', 1), 'G', 1)
+    expect(manaTotal(s.mana)).toBe(3)
+    s = spendMana(s)
+    expect(s.mana).toMatchObject({ C: 0, G: 2 })
+    s = spendMana(s)
+    expect(s.mana!.G).toBe(1)
+    expect(adjustMana(s, 'W', -1)).toBe(s)
+  })
+
+  it('次のターンで0に戻る', () => {
+    let s = keep(start())
+    s = adjustMana(s, 'R', 2)
+    expect(manaTotal(nextTurn(s).mana)).toBe(0)
   })
 })

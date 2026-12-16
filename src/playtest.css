@@ -480,3 +480,200 @@
   pointer-events: none;
   -webkit-user-drag: none;
 }
+
+/* トークン（画像の代わりに簡単に描く） */
+.token-face {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4%;
+  padding: 6%;
+  color: #2b2620;
+  border: 2px solid #0004;
+  font-size: calc(var(--pc-w) * 0.16);
+  line-height: 1.1;
+  text-align: center;
+}
+.token-face.treasure {
+  background: linear-gradient(160deg, #f5e3a4, #c9a245);
+}
+.token-face.creature {
+  background: linear-gradient(160deg, #e6e1d8, #b7afa2);
+}
+.token-type {
+  font-size: 0.6em;
+  opacity: 0.75;
+}
+.token-pt {
+  font-size: 1.5em;
+}
+.token-gem {
+  width: 38%;
+  aspect-ratio: 1;
+  background: linear-gradient(135deg, #fff6c8, #d8a520 55%, #8f6510);
+  clip-path: polygon(50% 0, 100% 38%, 80% 100%, 20% 100%, 0 38%);
+}
+.pt-card.token {
+  overflow: visible;
+}
+.token-count {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 24px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+  color: #fff;
+  background: #a2731c;
+  border: 1px solid #fff8;
+}
+/* 置き場は3枚を少しずらして重ね、一番上が宝物 */
+.token-pile {
+  --pc-w: var(--zone-w);
+}
+.token-stack {
+  position: relative;
+  width: calc(var(--zone-w) + 6px);
+  height: calc(var(--zone-w) * 680 / 488 + 6px);
+}
+.token-stack .pt-card {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 4px;
+}
+.token-stack .pt-card:nth-child(1) {
+  left: 6px;
+  top: 0;
+}
+.token-stack .pt-card:nth-child(2) {
+  left: 3px;
+  top: 3px;
+}
+.token-stack .pt-card:nth-child(3) {
+  left: 0;
+  top: 6px;
+}
+.token-source {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.sheet-backdrop.drag-through {
+  background: transparent;
+  pointer-events: none;
+}
+.sheet-backdrop.drag-through .sheet {
+  visibility: hidden;
+}
+
+/* 浮きマナ */
+.mana-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  position: relative;
+  -webkit-touch-callout: none;
+}
+.mana-icon {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+}
+.mana-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+}
+.mana-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.mana-rows {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 16px;
+}
+.mana-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mana-row .ms {
+  min-width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  font-size: 12px;
+}
+.mana-row .mana-name {
+  min-width: 2.5em;
+}
+.mana-row button {
+  min-width: 40px;
+  min-height: 40px;
+}
+.mana-row b {
+  min-width: 1.6em;
+  text-align: center;
+  font-size: 1.1rem;
+}
+
+@media (max-width: 640px) {
+  /* ライフと浮きマナを並べても1行に収まるよう詰める */
+  .play-top .life button {
+    min-width: 26px;
+    padding: 4px 5px;
+  }
+  .play-top .life .life-value {
+    min-width: 2.9em;
+  }
+  .play-top .life .mana-value {
+    min-width: 2.5em;
+    gap: 2px;
+  }
+  .play-top .life {
+    gap: 1px;
+  }
+  .play-top .primary {
+    font-size: 0.85rem;
+  }
+  .mana-rows {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .mana-row .mana-name {
+    flex: 1;
+  }
+  .token-face {
+    border-width: 1px;
+  }
+}
+
+.show-xs {
+  display: none;
+}
+@media (max-width: 420px) {
+  .hide-xs {
+    display: none;
+  }
+  .show-xs {
+    display: inline;
+  }
+}
+/* とても狭い画面では2行に折り返す */
+@media (max-width: 340px) {
+  .play .play-top {
+    flex-wrap: wrap;
+  }
+}
