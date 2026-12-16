@@ -811,7 +811,12 @@ function LibraryMenu({
   onView: (top?: number) => void
   onClose: () => void
 }) {
-  const [n, setN] = useState(3)
+  // 入力中は空欄や範囲外も許し、ボタンを押したときや入力欄を離れたときに 1〜ライブラリー枚数へ収める
+  const maxN = Math.max(1, s.zones.library.length)
+  const clamp = (v: number) => Math.min(maxN, Math.max(1, Math.floor(v) || 1))
+  const [text, setText] = useState('3')
+  const n = clamp(Number(text))
+  const step = (d: number) => setText(String(clamp(n + d)))
   return (
     <div className="modal-backdrop sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal>
@@ -837,14 +842,24 @@ function LibraryMenu({
         </div>
         <div className="sheet-row">
           上から
-          <input
-            type="number"
-            className="num-input"
-            min={1}
-            max={s.zones.library.length}
-            value={n}
-            onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))}
-          />
+          <span className="stepper">
+            <button type="button" onClick={() => step(-1)} disabled={n <= 1} aria-label="1枚減らす">
+              −
+            </button>
+            <input
+              type="text"
+              inputMode="numeric"
+              className="num-input"
+              aria-label="枚数"
+              value={text}
+              onChange={(e) => setText(e.target.value.replace(/[^0-9０-９]/g, '').replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xff10)))}
+              onBlur={() => setText(String(n))}
+              onFocus={(e) => e.target.select()}
+            />
+            <button type="button" onClick={() => step(1)} disabled={n >= maxN} aria-label="1枚増やす">
+              ＋
+            </button>
+          </span>
           枚を
           <button type="button" onClick={() => onView(n)}>
             見る
