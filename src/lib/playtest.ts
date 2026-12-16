@@ -51,7 +51,31 @@ export interface GameState {
   freeMulligan: boolean
   /** 統率者ごとの、統率領域から唱えた回数（統率者税 = 2 × 回数） */
   casts: Record<string, number>
+  /** 戦場のトークン（種類ごとに数で持つ）。古い保存データには無い */
+  tokens?: TokenStack[]
+  /** 浮いているマナ（色ごと）。古い保存データには無い */
+  mana?: ManaPool
 }
+
+export type TokenKind = 'treasure' | '1/1' | '2/2'
+
+export interface TokenStack {
+  id: string
+  kind: TokenKind
+  count: number
+  lane: BattlefieldLane
+}
+
+/** トークン置き場の並び（先頭が一番上） */
+export const TOKEN_KINDS: { kind: TokenKind; label: string; lane: BattlefieldLane }[] = [
+  { kind: 'treasure', label: '宝物', lane: 'other' },
+  { kind: '1/1', label: '1/1', lane: 'creature' },
+  { kind: '2/2', label: '2/2', lane: 'creature' },
+]
+
+export type ManaColor = 'W' | 'U' | 'B' | 'R' | 'G' | 'C'
+export type ManaPool = Partial<Record<ManaColor, number>>
+export const MANA_COLORS: ManaColor[] = ['W', 'U', 'B', 'R', 'G', 'C']
 
 export type Rng = () => number
 
@@ -107,6 +131,8 @@ export function newGame(defs: PlayDef[], qty: number[], freeMulligan: boolean, r
     bottomNeeded: 0,
     freeMulligan,
     casts: {},
+    tokens: [],
+    mana: {},
   }
   return sortOpeningHand(draw(s, 7))
 }
@@ -260,7 +286,8 @@ export function untapAll(s: GameState): GameState {
 /** 次のターン: 全アンタップしてから1枚引く */
 export function nextTurn(s: GameState): GameState {
   if (s.phase !== 'play') return s
-  return draw(untapAll({ ...s, turn: s.turn + 1 }), 1)
+  // 浮きマナはターンをまたがない
+  return draw(untapAll({ ...s, turn: s.turn + 1, mana: {} }), 1)
 }
 
 export function setLife(s: GameState, life: number): GameState {
@@ -293,4 +320,70 @@ export function laneOf(s: GameState, iid: string): BattlefieldLane {
   if (type.includes('Creature')) return 'creature'
   if (type.includes('Land')) return 'land'
   return 'other'
+}
+
+
+/** トークンを1つ戦場に出す。同じ段に同じ種類があれば数を増やす */
+export function addToken(s: GameState, kind: TokenKind, lane?: BattlefieldLane): GameState {
+  const tokens = s.tokens ?? []
+  const to = lane ?? TOKEN_KINDS.find((t) => t.kind === kind)!.lane
+  const same = tokens.find((t) => t.kind === kind && t.lane === to)
+  if (same) return { ...s, tokens: tokens.map((t) => (t === same ? { ...t, count: t.count + 1 } : t)) }
+  let n = tokens.length
+  while (tokens.some((t) => t.id === `t${n}`)) n++
+  return { ...s, tokens: [...tokens, { id: `t${n}`, kind, count: 1, lane: to }] }
+}
+
+/** トークンの数を増減する。0 以下になったら消える */
+export function adjustToken(s: GameState, id: string, delta: number): GameState {
+  const tokens = s.tokens ?? []
+  const t = tokens.find((x) => x.id === id)
+  if (!t) return s
+  const count = t.count + delta
+  return {
+    ...s,
+    tokens: count > 0 ? tokens.map((x) => (x === t ? { ...x, count } : x)) : tokens.filter((x) => x !== t),
+  }
+}
+
+export function removeToken(s: GameState, id: string): GameState {
+  const tokens = s.tokens ?? []
+  return tokens.some((t) => t.id === id) ? { ...s, tokens: tokens.filter((t) => t.id !== id) } : s
+}
+
+/** トークンを別の段へ。移した先に同じ種類があればまとめる */
+export function moveToken(s: GameState, id: string, lane: BattlefieldLane): GameState {
+  const tokens = s.tokens ?? []
+  const t = tokens.find((x) => x.id === id)
+  if (!t || t.lane === lane) return s
+  const same = tokens.find((x) => x.kind === t.kind && x.lane === lane)
+  if (same) {
+    return {
+      ...s,
+      tokens: tokens.filter((x) => x !== t).map((x) => (x === same ? { ...x, count: x.count + t.count } : x)),
+    }
+  }
+  return { ...s, tokens: tokens.map((x) => (x === t ? { ...x, lane } : x)) }
+}
+
+export function manaTotal(pool: ManaPool | undefined): number {
+  return MANA_COLORS.reduce((n, c) => n + (pool?.[c] ?? 0), 0)
+}
+
+export function adjustMana(s: GameState, color: ManaColor, delta: number): GameState {
+  const now = s.mana?.[color] ?? 0
+  const next = Math.max(0, now + delta)
+  if (next === now) return s
+  return { ...s, mana: { ...s.mana, [color]: next } }
+}
+
+/** 外側の「−」: 無色から減らし、無色が無ければ色マナ（緑→白の順）から減らす */
+export function spendMana(s: GameState): GameState {
+  const order: ManaColor[] = ['C', 'G', 'R', 'B', 'U', 'W']
+  const c = order.find((x) => (s.mana?.[x] ?? 0) > 0)
+  return c ? adjustMana(s, c, -1) : s
+}
+
+export function clearMana(s: GameState): GameState {
+  return manaTotal(s.mana) ? { ...s, mana: {} } : s
 }
